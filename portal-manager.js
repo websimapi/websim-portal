@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { WebsimSocket } from 'https://websim.ai/websim.js'; 
 import {
     defaultPortalGeometry, defaultPortalMaterial, defaultParticleConfig,
     defaultLabelConfig, defaultPortalInteraction,
@@ -7,18 +8,21 @@ import {
 
 // --- Module State ---
 const room = new WebsimSocket();
-const portalCollection = room.collection('portal_v1'); // Use versioned collection name
+const portalCollection = room.collection('portal_v1'); 
 let sceneRef = null;
-const activePortals = new Map(); // Map<portalId, { group: THREE.Group, data: portalRecord, box: THREE.Box3 }>
+const activePortals = new Map(); 
 
 // --- Portal Creation Functions ---
 
 function createPortalMesh(portalData) {
     const portalGroup = new THREE.Group();
     portalGroup.position.set(portalData.position.x, portalData.position.y, portalData.position.z);
-    portalGroup.rotation.set(portalData.rotation.x, portalData.rotation.y, portalData.rotation.z);
+    portalGroup.rotation.set(
+        THREE.MathUtils.degToRad(portalData.rotation?.x ?? 0),
+        THREE.MathUtils.degToRad(portalData.rotation?.y ?? 0),
+        THREE.MathUtils.degToRad(portalData.rotation?.z ?? 0)
+     );
 
-    // --- Torus Ring ---
     const torusGeo = new THREE.TorusGeometry(
         portalData.geometry?.radius ?? defaultPortalGeometry.radius,
         portalData.geometry?.tube ?? defaultPortalGeometry.tube,
@@ -35,7 +39,6 @@ function createPortalMesh(portalData) {
     const portalTorus = new THREE.Mesh(torusGeo, torusMat);
     portalGroup.add(portalTorus);
 
-    // --- Inner Circle ---
     const innerGeo = new THREE.CircleGeometry(
         portalData.geometry?.innerRadius ?? defaultPortalGeometry.innerRadius,
         portalData.geometry?.innerSegments ?? defaultPortalGeometry.innerSegments
@@ -50,23 +53,22 @@ function createPortalMesh(portalData) {
     portalInner.name = "portalInner";
     portalGroup.add(portalInner);
 
-    // --- Particles ---
     const particles = createParticleSystem(portalData);
     if (particles) {
         portalGroup.add(particles);
     }
 
-    // --- Label ---
     if (portalData.label && portalData.label.text) {
         const labelMesh = createPortalLabel(portalData.label, portalData.color);
         const yOffset = portalData.label.yOffset ?? defaultLabelConfig.yOffset;
-        const portalRadius = portalData.geometry?.radius ?? defaultPortalGeometry.radius;
-        labelMesh.position.y = yOffset; // Apply custom or default offset
+        labelMesh.position.y = yOffset;
         portalGroup.add(labelMesh);
     }
 
-    portalGroup.userData = { portalId: portalData.id }; // Link group back to portal ID
-    portalGroup.updateMatrixWorld(true); // Ensure matrix is updated for bounding box calculation
+    portalGroup.userData = { portalId: portalData.id }; 
+    portalGroup.updateMatrixWorld(true);
+    const portalBox = new THREE.Box3().setFromObject(portalGroup);
+    activePortals.set(portalData.id, { group: portalGroup, data: portalData, box: portalBox });
 
     return portalGroup;
 }
@@ -84,23 +86,30 @@ function createParticleSystem(portalData) {
     const radius = geometryConfig.radius;
     const tube = geometryConfig.tube;
     const tubeSpread = tube * config.tubeSpreadFactor;
-    const radiusSpread = tube * config.radiusSpreadFactor;
+    const radiusSpread = tube * config.radiusSpreadFactor; 
 
     for (let i = 0; i < particleCount; i++) {
         const i3 = i * 3;
-        // Position on the torus surface + spread
-        const mainAngle = Math.random() * Math.PI * 2; // Angle around the main ring
-        const tubeAngle = Math.random() * Math.PI * 2; // Angle around the tube cross-section
+        const mainAngle = Math.random() * Math.PI * 2; 
+        const tubeAngle = Math.random() * Math.PI * 2; 
 
-        const particleRadiusOffset = (Math.random() - 0.5) * radiusSpread;
-        const currentRadius = radius + particleRadiusOffset + Math.cos(tubeAngle) * tube * 0.5 * tubeSpread;
-        const currentZOffset = Math.sin(tubeAngle) * tube * 0.5 * tubeSpread;
+        const torusX = Math.cos(mainAngle) * radius;
+        const torusY = Math.sin(mainAngle) * radius;
 
-        positions[i3] = Math.cos(mainAngle) * currentRadius; // x
-        positions[i3 + 1] = Math.sin(mainAngle) * currentRadius; // y
-        positions[i3 + 2] = currentZOffset; // z
+        const tubeOffsetX = Math.cos(tubeAngle) * tube * 0.5 * tubeSpread;
+        const tubeOffsetZ = Math.sin(tubeAngle) * tube * 0.5 * tubeSpread; 
 
-        // Color variation
+        const finalX = torusX + Math.cos(mainAngle) * tubeOffsetX;
+        const finalY = torusY + Math.sin(mainAngle) * tubeOffsetX;
+        const finalZ = tubeOffsetZ; 
+
+        const radialOffset = (Math.random() - 0.5) * radiusSpread;
+        const radialFactor = (radius + radialOffset) / radius;
+
+        positions[i3]     = finalX * radialFactor;
+        positions[i3 + 1] = finalY * radialFactor;
+        positions[i3 + 2] = finalZ; 
+
         const minColorFactor = 1.0 - config.colorVariation;
         const colorFactor = minColorFactor + Math.random() * config.colorVariation;
         colors[i3] = baseColor.r * colorFactor;
@@ -116,12 +125,12 @@ function createParticleSystem(portalData) {
         vertexColors: true,
         transparent: true,
         opacity: config.opacity,
-        blending: THREE.AdditiveBlending, // Nicer effect for overlapping particles
-        depthWrite: false, // Prevent particles obscuring things behind them
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
     });
 
     const particleSystem = new THREE.Points(particles, particleMaterial);
-    particleSystem.name = "particleSystem"; // For retrieval during animation
+    particleSystem.name = "particleSystem";
     return particleSystem;
 }
 
@@ -132,12 +141,11 @@ function createPortalLabel(labelData, portalColor) {
     canvas.width = config.canvasWidth;
     canvas.height = config.canvasHeight;
 
-    // Transparent background
     context.fillStyle = 'rgba(0,0,0,0)';
     context.fillRect(0, 0, canvas.width, canvas.height);
 
-    // Text Style
-    context.fillStyle = labelData.fillStyle ?? `#${(portalColor ?? 0xffffff).toString(16).padStart(6, '0')}`; // Use portal color if fillStyle not specified
+    const hexColor = `#${(new THREE.Color(labelData.fillStyle ?? portalColor ?? 0xffffff)).getHexString()}`;
+    context.fillStyle = hexColor;
     context.font = config.font;
     context.textAlign = 'center';
     context.textBaseline = 'middle';
@@ -151,67 +159,67 @@ function createPortalLabel(labelData, portalColor) {
         map: texture,
         transparent: true,
         side: THREE.DoubleSide,
-        depthWrite: false
+        depthWrite: false 
     });
     const labelMesh = new THREE.Mesh(labelGeometry, labelMaterial);
+    labelMesh.rotation.y = Math.PI;
     return labelMesh;
 }
-
 
 // --- Portal Update and Animation ---
 
 function updatePortalsInScene(portalRecords) {
     if (!sceneRef) return;
-    console.log("Updating portals in scene:", portalRecords.length);
+    console.log(`[PortalManager] Syncing ${portalRecords.length} portal records...`);
 
     const currentPortalIds = new Set(activePortals.keys());
     const newPortalIds = new Set();
+    let added = 0, updated = 0, removed = 0;
 
     for (const portalData of portalRecords) {
+        if (!portalData || !portalData.id) {
+             console.warn("[PortalManager] Received invalid portal data:", portalData);
+             continue;
+        }
         newPortalIds.add(portalData.id);
 
-        if (activePortals.has(portalData.id)) {
-            // Portal exists, update it (simple remove/add for now)
-            // TODO: Implement more granular updates (position, color, etc.) if needed for performance
-            const existing = activePortals.get(portalData.id);
-            sceneRef.remove(existing.group);
-            activePortals.delete(portalData.id);
+        const existing = activePortals.get(portalData.id);
 
-            const newGroup = createPortalMesh(portalData);
-            sceneRef.add(newGroup);
-            const newBox = new THREE.Box3().setFromObject(newGroup);
-            activePortals.set(portalData.id, { group: newGroup, data: portalData, box: newBox });
-             console.log(`Portal updated: ${portalData.label?.text || portalData.id}`);
-
+        if (existing) {
+            const existingPos = existing.group.position;
+            const newPos = portalData.position;
+            if (existingPos.x !== newPos.x || existingPos.y !== newPos.y || existingPos.z !== newPos.z) {
+                 console.log(`[PortalManager] Updating portal: ${portalData.label?.text || portalData.id}`);
+                sceneRef.remove(existing.group);
+                const newGroup = createPortalMesh(portalData); 
+                sceneRef.add(newGroup);
+                updated++;
+            } else {
+            }
         } else {
-            // New portal, create and add it
-            const portalGroup = createPortalMesh(portalData);
+            console.log(`[PortalManager] Adding portal: ${portalData.label?.text || portalData.id}`);
+            const portalGroup = createPortalMesh(portalData); 
             sceneRef.add(portalGroup);
-            const portalBox = new THREE.Box3().setFromObject(portalGroup);
-            activePortals.set(portalData.id, { group: portalGroup, data: portalData, box: portalBox });
-            console.log(`Portal added: ${portalData.label?.text || portalData.id}`);
+            added++;
         }
     }
 
-    // Remove portals that are no longer in the database
     for (const portalId of currentPortalIds) {
         if (!newPortalIds.has(portalId)) {
             const portalToRemove = activePortals.get(portalId);
             if (portalToRemove) {
+                console.log(`[PortalManager] Removing portal: ${portalToRemove.data.label?.text || portalId}`);
                 sceneRef.remove(portalToRemove.group);
                 activePortals.delete(portalId);
-                console.log(`Portal removed: ${portalToRemove.data.label?.text || portalId}`);
+                removed++;
             }
         }
     }
 
-    // Update bounding boxes after potential position changes
-    for (const portal of activePortals.values()) {
-        portal.group.updateMatrixWorld(true);
-        portal.box.setFromObject(portal.group);
+     if (added > 0 || updated > 0 || removed > 0) {
+        console.log(`[PortalManager] Sync complete: ${added} added, ${updated} updated, ${removed} removed. Active: ${activePortals.size}`);
     }
 }
-
 
 function animatePortalParticles(particleSystem, portalData, elapsedTime, delta) {
     if (!particleSystem) return;
@@ -223,19 +231,11 @@ function animatePortalParticles(particleSystem, portalData, elapsedTime, delta) 
     const freq = config.oscillationFreq;
     const amp = config.oscillationAmplitude * config.animationSpeed;
     const phase = config.phaseMultiplier;
-    const swirl = config.swirlSpeed * config.animationSpeed * 100; // Scale swirl for noticeable effect
+    const swirl = config.swirlSpeed * config.animationSpeed * 100; 
 
     for (let i = 0; i < count; i++) {
-        // Apply oscillation/pulsing (Example: scale radius slightly)
-        // More complex animations can be added here
-        // const i3 = i * 3;
-        // const timeOffset = elapsedTime * freq + i * phase;
-        // const scaleFactor = 1.0 + Math.sin(timeOffset) * amp;
-        // // Example: Modify positions based on scaleFactor (be careful with this)
+        const i3 = i * 3;
     }
-    // particleSystem.geometry.attributes.position.needsUpdate = true; // Uncomment if positions are modified
-
-    // Apply swirl rotation
     particleSystem.rotation.z += swirl * delta;
 }
 
@@ -250,43 +250,45 @@ export function animateAllPortals(elapsedTime, delta) {
 
 // --- Initialization and Public API ---
 
-// Function to create default portals if none exist
 async function ensureDefaultPortals() {
-    const existingPortals = portalCollection.getList();
-    if (existingPortals.length === 0) {
-        console.log("No portals found in DB, creating defaults...");
-        try {
+    try {
+        await new Promise(resolve => setTimeout(resolve, 500));
+        const existingPortals = portalCollection.getList();
+
+        if (existingPortals.length === 0) {
+            console.log("[PortalManager] No portals found in DB, creating defaults...");
             await portalCollection.create(defaultEntryPortalData);
+            console.log("[PortalManager] Default Entry portal created request sent.");
             await portalCollection.create(defaultExitPortalData);
-            console.log("Default portals created.");
-        } catch (error) {
-            console.error("Error creating default portals:", error);
+            console.log("[PortalManager] Default Exit portal created request sent.");
+        } else {
+             console.log(`[PortalManager] Found ${existingPortals.length} portals in DB on initial check.`);
         }
-    } else {
-         console.log(`Found ${existingPortals.length} portals in DB.`);
+    } catch (error) {
+        console.error("[PortalManager] Error ensuring default portals:", error);
     }
 }
 
 export async function initPortalManager(scene) {
     if (!scene) {
-        console.error("Portal Manager requires a THREE.Scene object.");
+        console.error("[PortalManager] Requires a THREE.Scene object.");
         return;
     }
     sceneRef = scene;
+    console.log("[PortalManager] Initializing...");
 
-    // Check and potentially create default portals on initialization
     await ensureDefaultPortals();
 
-    // Subscribe to portal changes
     portalCollection.subscribe(updatePortalsInScene);
 
-    // Initial load
-    updatePortalsInScene(portalCollection.getList());
-    console.log("Portal Manager Initialized.");
+    const initialList = portalCollection.getList();
+    console.log(`[PortalManager] Initial portal list length: ${initialList.length}`);
+    updatePortalsInScene(initialList); 
+
+    console.log("[PortalManager] Initialized and subscribed to portal changes.");
 }
 
 export function getPortals() {
-    // Return a copy or immutable version if needed, for now return the map directly
     return activePortals;
 }
 
