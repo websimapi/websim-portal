@@ -116,14 +116,14 @@ export const exitPortalConfig = {
    /* @tweakable Base URL to redirect to when entering the exit portal */
   targetUrlBase: 'https://portal.pieter.com', // Example URL
   /* @tweakable List of query parameters to automatically forward to the target URL */
-  queryParamsToForward: ['username', 'color', 'speed'], // Add any other params needed
+  queryParamsToForward: ['username', 'color'], // Removed 'speed' as it's now related to movement
   /* @tweakable Forward all other query parameters not explicitly listed */
   forwardAllOtherParams: true,
   /* @tweakable Delay in milliseconds before redirection occurs (0 for immediate) */
   redirectionDelay: 0,
 };
 
-/* @tweakable Player Configuration (Example - replace with your actual player setup) */
+/* @tweakable Player Configuration */
 export const playerConfig = {
     /* @tweakable Dimensions of the player object */
     size: { width: 5, height: 15, depth: 5 },
@@ -131,8 +131,10 @@ export const playerConfig = {
     initialPosition: new THREE.Vector3(10, 7.5, 60), // Y position is set relative to ground in main.js
     /* @tweakable Color of the player object */
     color: 0x0000ff,
-    /* @tweakable Player speed (used for forwarding parameter, not for movement here) */
-    speed: 5, // Example value
+    /* @tweakable Player horizontal movement speed (units per second) */
+    horizontalSpeed: 25.0,
+    /* @tweakable Player vertical movement (fly) speed (units per second) */
+    verticalSpeed: 20.0,
     /* @tweakable Enable player bobbing animation */
     enableBobbing: true,
     /* @tweakable Speed of the player bobbing animation */
