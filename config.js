@@ -1,74 +1,18 @@
 import * as THREE from 'three';
 
-/* @tweakable Start Portal Configuration */
-export const startPortalConfig = {
-  position: new THREE.Vector3(0, 50, 0), // Initial position of the start portal
-  rotation: new THREE.Euler(0.35, 0, 0), // Initial rotation of the start portal
-  torusGeometry: { radius: 15, tube: 2, radialSegments: 16, tubularSegments: 100 }, // Geometry of the portal ring
-  torusMaterial: { color: 0xff0000, emissive: 0xff0000, transparent: true, opacity: 0.8 }, // Material of the portal ring
-  innerGeometry: { radius: 13, segments: 32 }, // Geometry of the portal inner surface
-  innerMaterial: { color: 0xff0000, transparent: true, opacity: 0.5, side: THREE.DoubleSide }, // Material of the portal inner surface
-  particleCount: 1000, // Number of particles
-  particleMaterial: { size: 0.2, vertexColors: true, transparent: true, opacity: 0.6 }, // Material of the particles
-  particleColor: new THREE.Color(0xff0000), // Base color of the particles
-  particleAnimationSpeed: 0.05, // Speed of particle animation
-  activationDistance: 50, // Distance at which the portal activates
-  activationDelay: 5000, // Delay before checking portal activation (ms)
-  enabled: true, // Whether the start portal is enabled (based on URL param 'portal')
-};
-
-/* @tweakable Exit Portal Configuration */
-export const exitPortalConfig = {
-  position: new THREE.Vector3(-200, 200, -300), // Initial position of the exit portal
-  rotation: new THREE.Euler(0.35, 0, 0), // Initial rotation of the exit portal
-  torusGeometry: { radius: 15, tube: 2, radialSegments: 16, tubularSegments: 100 }, // Geometry of the portal ring
-  torusMaterial: { color: 0x00ff00, emissive: 0x00ff00, transparent: true, opacity: 0.8 }, // Material of the portal ring
-  innerGeometry: { radius: 13, segments: 32 }, // Geometry of the portal inner surface
-  innerMaterial: { color: 0x00ff00, transparent: true, opacity: 0.5, side: THREE.DoubleSide }, // Material of the portal inner surface
-  label: {
-    text: 'VIBEVERSE PORTAL', // Text displayed above the portal
-    font: 'bold 32px Arial', // Font style for the label
-    fillStyle: '#00ff00', // Color of the label text
-    canvasWidth: 512, // Width of the texture canvas
-    canvasHeight: 64, // Height of the texture canvas
-    planeWidth: 30, // Width of the label plane
-    planeHeight: 5, // Height of the label plane
-    yOffset: 20, // Vertical offset of the label from the portal center
-  },
-  particleCount: 1000, // Number of particles
-  particleMaterial: { size: 0.2, vertexColors: true, transparent: true, opacity: 0.6 }, // Material of the particles
-  particleColor: new THREE.Color(0x00ff00), // Base color of the particles
-  particleAnimationSpeed: 0.05, // Speed of particle animation
-  activationDistance: 50, // Distance at which the portal activates
-  collisionActivation: true, // Whether direct collision is required for activation
-  targetUrlBase: 'https://portal.pieter.com', // Base URL to redirect to
-  queryParamsToForward: ['username', 'color', 'speed'], // Query parameters to forward
-};
-
-/* @tweakable Player Configuration (Example) */
-export const playerConfig = {
-    size: { width: 10, height: 20, depth: 10 },
-    initialPosition: new THREE.Vector3(0, 10, 50),
-    color: 0x0000ff,
-    speed: 5,
-};
-
-// Constants (Can be moved to config if tweakable)
+// --- Constants ---
+/* @tweakable Default X spawn coordinate if start portal is active */
 export const SPAWN_POINT_X = 0;
-export const SPAWN_POINT_Y = 50;
+/* @tweakable Default Y spawn coordinate if start portal is active */
+export const SPAWN_POINT_Y = 50; // Adjusted Y to avoid ground collision if ground is at 0
+/* @tweakable Default Z spawn coordinate if start portal is active */
 export const SPAWN_POINT_Z = 0;
-
-// URL parameter check
-const urlParams = new URLSearchParams(window.location.search);
-startPortalConfig.enabled = urlParams.has('portal');
-
-import * as THREE from 'three';
 
 /* @tweakable Start Portal Configuration */
 export const startPortalConfig = {
   /* @tweakable Initial position of the start portal */
-  position: new THREE.Vector3(SPAWN_POINT_X, SPAWN_POINT_Y, SPAWN_POINT_Z), // Use constants defined below
-  /* @tweakable Initial rotation of the start portal */
+  position: new THREE.Vector3(SPAWN_POINT_X, SPAWN_POINT_Y, SPAWN_POINT_Z), // Use constants defined above
+  /* @tweakable Initial rotation of the start portal (Euler angles in radians) */
   rotation: new THREE.Euler(0.35, 0, 0),
   /* @tweakable Geometry of the portal ring {radius, tube, radialSegments, tubularSegments} */
   torusGeometry: { radius: 15, tube: 2, radialSegments: 16, tubularSegments: 100 },
@@ -98,7 +42,7 @@ export const startPortalConfig = {
 export const exitPortalConfig = {
   /* @tweakable Initial position of the exit portal */
   position: new THREE.Vector3(-200, 200, -300),
-  /* @tweakable Initial rotation of the exit portal */
+  /* @tweakable Initial rotation of the exit portal (Euler angles in radians) */
   rotation: new THREE.Euler(0.35, 0, 0),
   /* @tweakable Geometry of the portal ring {radius, tube, radialSegments, tubularSegments} */
   torusGeometry: { radius: 15, tube: 2, radialSegments: 16, tubularSegments: 100 },
@@ -149,19 +93,37 @@ export const exitPortalConfig = {
 export const playerConfig = {
     /* @tweakable Dimensions of the player object */
     size: { width: 5, height: 15, depth: 5 },
-    /* @tweakable Initial position of the player */
-    initialPosition: new THREE.Vector3(10, 7.5, 60),
+    /* @tweakable Initial position of the player (if not spawning via start portal) */
+    initialPosition: new THREE.Vector3(10, 7.5, 60), // Y position is set relative to ground in main.js
     /* @tweakable Color of the player object */
     color: 0x0000ff,
-    /* @tweakable Player speed (used for forwarding parameter) */
+    /* @tweakable Player speed (used for forwarding parameter, not for movement here) */
     speed: 5, // Example value
 };
 
-// --- Constants ---
-/* @tweakable Default X spawn coordinate if start portal is active */
-export const SPAWN_POINT_X = 0;
-/* @tweakable Default Y spawn coordinate if start portal is active */
-export const SPAWN_POINT_Y = 50; // Adjusted Y to avoid ground collision
-/* @tweakable Default Z spawn coordinate if start portal is active */
-export const SPAWN_POINT_Z = 0;
-
+/* @tweakable Scene background color */
+export const sceneBackgroundColor = 0x111111;
+/* @tweakable Ambient light color */
+export const ambientLightColor = 0xffffff;
+/* @tweakable Ambient light intensity */
+export const ambientLightIntensity = 0.6;
+/* @tweakable Directional light color */
+export const directionalLightColor = 0xffffff;
+/* @tweakable Directional light intensity */
+export const directionalLightIntensity = 1.0;
+/* @tweakable Directional light position */
+export const directionalLightPosition = new THREE.Vector3(50, 100, 75);
+/* @tweakable Ground plane color */
+export const groundColor = 0x333333;
+/* @tweakable Ground plane size */
+export const groundSize = 1000;
+/* @tweakable Camera initial vertical offset from player */
+export const cameraVerticalOffset = 30;
+/* @tweakable Camera initial distance behind player */
+export const cameraDistanceOffset = 50;
+/* @tweakable Camera Field of View (FOV) */
+export const cameraFov = 75;
+/* @tweakable Camera Near clipping plane */
+export const cameraNear = 0.1;
+/* @tweakable Camera Far clipping plane */
+export const cameraFar = 2000;
