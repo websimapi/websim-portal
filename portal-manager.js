@@ -1,324 +1,295 @@
 import * as THREE from 'three';
-import { WebsimSocket } from '/websim/websim-socket.js';
+import {
+    defaultPortalGeometry, defaultPortalMaterial, defaultParticleConfig,
+    defaultLabelConfig, defaultPortalInteraction,
+    defaultEntryPortalData, defaultExitPortalData
+} from './config.js';
 
+// --- Module State ---
 const room = new WebsimSocket();
-const PORTAL_COLLECTION_TYPE = 'portal_v1'; // Increment version if schema changes significantly
+const portalCollection = room.collection('portal_v1'); // Use versioned collection name
+let sceneRef = null;
+const activePortals = new Map(); // Map<portalId, { group: THREE.Group, data: portalRecord, box: THREE.Box3 }>
 
-// Store the current world ID once fetched
-let currentWorldId = null;
-let worldInfoPromise = WebsimSocket.getWorldInfo().then(info => {
-    currentWorldId = info.id;
-    console.log("Current World ID:", currentWorldId);
-    return currentWorldId; // Return ID for chaining if needed
-}).catch(err => {
-    console.error("Failed to get world info:", err);
-    // Handle error appropriately, maybe retry or disable DB functionality
-    return null;
-});
+// --- Portal Creation Functions ---
 
-/* @tweakable Default portal configuration used when creating new portals or if DB data is missing fields */
-export const defaultPortalData = {
-    worldId: () => currentWorldId, // Function to ensure it gets the latest ID when called
-    position: { x: 0, y: 10, z: -100 },
-    rotation: { x: 0, y: 0, z: 0 }, // Euler angles (radians)
-    color: 0x00ffff, // Cyan default (hex number)
-    label: 'PORTAL',
-    targetUrlBase: null, // If null, it's a start portal (requires refUrl)
-    refUrl: null, // URL to return to (only used by start portals)
-    /* @tweakable Default distance from portal center to trigger activation */
-    activationDistance: 40, // Reduced default distance
-    // collisionActivation: false, // Simplified: using distance only for now
-    /* @tweakable Opacity of the main portal ring (torus) */
-    ringOpacity: 0.8,
-    /* @tweakable Opacity of the inner portal surface (circle) */
-    innerSurfaceOpacity: 0.5,
-    torusGeometry: {
-        /* @tweakable Radius of the portal ring */
-        radius: 15,
-        /* @tweakable Thickness of the portal ring */
-        tube: 2,
-        /* @tweakable Number of segments around the ring radius */
-        radialSegments: 16,
-         /* @tweakable Number of segments around the ring tube */
-        tubularSegments: 64 // Reduced default
-        },
-    innerGeometry: {
-        /* @tweakable Radius of the inner portal surface (should be <= torus radius) */
-        radius: 13,
-        /* @tweakable Number of segments for the inner circle */
-        segments: 32
-        },
-    particleConfig: {
-        /* @tweakable Number of particles for portal effect */
-        count: 500,
-        /* @tweakable How far particles spread along the tube's thickness (factor of tube radius) */
-        tubeSpreadFactor: 1.5,
-        /* @tweakable How far particles spread radially from the main ring (factor of tube radius) */
-        radiusSpreadFactor: 2.0,
-        /* @tweakable Size of the portal particles */
-        size: 0.2,
-        /* @tweakable Opacity of the portal particles */
-        opacity: 0.6,
-        /* @tweakable Overall speed multiplier for particle animation */
-        animationSpeed: 0.05,
-        /* @tweakable Frequency of particle oscillation */
-        oscillationFreq: 5.0,
-        /* @tweakable Amplitude of particle oscillation */
-        oscillationAmplitude: 0.1,
-        /* @tweakable Speed of particle swirling effect */
-        swirlSpeed: 0.05, // Increased default swirl
-        /* @tweakable Phase difference multiplier between particle oscillations */
-        phaseMultiplier: 0.5,
-        /* @tweakable Amount of random color variation (0-1, 0 = none, 1 = black to full color) */
-        colorVariation: 0.2
-    },
-    /* @tweakable Font style for portal labels */
-    labelFont: 'bold 24px Arial',
-    /* @tweakable Fill color style for portal labels (CSS color string) */
-    labelFillStyle: null, // Default: use portal color
-    /* @tweakable Width of the texture canvas for portal labels (pixels) */
-    labelCanvasWidth: 512,
-    /* @tweakable Height of the texture canvas for portal labels (pixels) */
-    labelCanvasHeight: 64,
-     /* @tweakable Width of the label plane in 3D space (null = auto-scale) */
-    labelPlaneWidth: null,
-     /* @tweakable Height of the label plane in 3D space (null = auto-scale) */
-    labelPlaneHeight: null,
-    /* @tweakable Vertical offset of the label from portal center (null = auto-place above) */
-    labelYOffset: undefined, // Use undefined to distinguish from 0
-    /* @tweakable List of query parameters to forward to the next URL */
-    queryParamsToForward: ['username', 'color'],
-    /* @tweakable Whether to forward all *other* query params not explicitly listed */
-    forwardAllOtherParams: true,
-    /* @tweakable Delay (ms) before activating START portal after proximity threshold is met */
-    activationDelay: 3000, // Reduced default delay for start portal
-    /* @tweakable Delay (ms) before redirecting via EXIT portal after activation threshold is met */
-    redirectionDelay: 100, // Short delay for exit portal redirection
-};
+function createPortalMesh(portalData) {
+    const portalGroup = new THREE.Group();
+    portalGroup.position.set(portalData.position.x, portalData.position.y, portalData.position.z);
+    portalGroup.rotation.set(portalData.rotation.x, portalData.rotation.y, portalData.rotation.z);
 
-// Function to merge default values with actual data (simplified deep merge)
-function mergeWithDefaults(portalData) {
-    const merged = { ...portalData }; // Clone top level
+    // --- Torus Ring ---
+    const torusGeo = new THREE.TorusGeometry(
+        portalData.geometry?.radius ?? defaultPortalGeometry.radius,
+        portalData.geometry?.tube ?? defaultPortalGeometry.tube,
+        portalData.geometry?.radialSegments ?? defaultPortalGeometry.radialSegments,
+        portalData.geometry?.tubularSegments ?? defaultPortalGeometry.tubularSegments
+    );
+    const torusMat = new THREE.MeshPhongMaterial({
+        color: portalData.color ?? 0xffffff,
+        emissive: portalData.color ?? 0xffffff,
+        emissiveIntensity: portalData.material?.emissiveFactor ?? defaultPortalMaterial.emissiveFactor,
+        transparent: true,
+        opacity: portalData.material?.torusOpacity ?? defaultPortalMaterial.torusOpacity,
+    });
+    const portalTorus = new THREE.Mesh(torusGeo, torusMat);
+    portalGroup.add(portalTorus);
 
-    for (const key in defaultPortalData) {
-        const defaultValue = defaultPortalData[key];
-        const actualValue = merged[key];
+    // --- Inner Circle ---
+    const innerGeo = new THREE.CircleGeometry(
+        portalData.geometry?.innerRadius ?? defaultPortalGeometry.innerRadius,
+        portalData.geometry?.innerSegments ?? defaultPortalGeometry.innerSegments
+    );
+    const innerMat = new THREE.MeshBasicMaterial({
+        color: portalData.color ?? 0xffffff,
+        transparent: true,
+        opacity: portalData.material?.innerOpacity ?? defaultPortalMaterial.innerOpacity,
+        side: THREE.DoubleSide,
+    });
+    const portalInner = new THREE.Mesh(innerGeo, innerMat);
+    portalInner.name = "portalInner";
+    portalGroup.add(portalInner);
 
-        if (actualValue === undefined || actualValue === null) {
-            // Value missing or explicitly null, use default
-            merged[key] = (typeof defaultValue === 'function') ? defaultValue() : defaultValue;
-        } else if (typeof defaultValue === 'object' && defaultValue !== null && !Array.isArray(defaultValue) && typeof actualValue === 'object' && !Array.isArray(actualValue)) {
-            // Both are objects, merge nested properties (one level deep for known keys)
-            if (['position', 'rotation', 'torusGeometry', 'innerGeometry', 'particleConfig'].includes(key)) {
-                merged[key] = { ...defaultValue, ...actualValue };
-                // No deeper merge needed for these specific structures based on defaults
-            } else {
-                // Keep the actual object if key doesn't match known nested structures
-                merged[key] = actualValue;
-            }
-        }
-        // Otherwise, keep the actual value (primitive, array, or object not in defaults)
+    // --- Particles ---
+    const particles = createParticleSystem(portalData);
+    if (particles) {
+        portalGroup.add(particles);
     }
 
-    // Ensure worldId is set, potentially fetching it if the function runs early
-    if (!merged.worldId) {
-        merged.worldId = currentWorldId; // Use cached ID or null if not ready
+    // --- Label ---
+    if (portalData.label && portalData.label.text) {
+        const labelMesh = createPortalLabel(portalData.label, portalData.color);
+        const yOffset = portalData.label.yOffset ?? defaultLabelConfig.yOffset;
+        const portalRadius = portalData.geometry?.radius ?? defaultPortalGeometry.radius;
+        labelMesh.position.y = yOffset; // Apply custom or default offset
+        portalGroup.add(labelMesh);
     }
 
-    return merged;
+    portalGroup.userData = { portalId: portalData.id }; // Link group back to portal ID
+    portalGroup.updateMatrixWorld(true); // Ensure matrix is updated for bounding box calculation
+
+    return portalGroup;
+}
+
+function createParticleSystem(portalData) {
+    const config = { ...defaultParticleConfig, ...(portalData.particles ?? {}) };
+    const geometryConfig = { ...defaultPortalGeometry, ...(portalData.geometry ?? {}) };
+    const baseColor = new THREE.Color(portalData.color ?? 0xffffff);
+
+    const particleCount = config.count;
+    const particles = new THREE.BufferGeometry();
+    const positions = new Float32Array(particleCount * 3);
+    const colors = new Float32Array(particleCount * 3);
+
+    const radius = geometryConfig.radius;
+    const tube = geometryConfig.tube;
+    const tubeSpread = tube * config.tubeSpreadFactor;
+    const radiusSpread = tube * config.radiusSpreadFactor;
+
+    for (let i = 0; i < particleCount; i++) {
+        const i3 = i * 3;
+        // Position on the torus surface + spread
+        const mainAngle = Math.random() * Math.PI * 2; // Angle around the main ring
+        const tubeAngle = Math.random() * Math.PI * 2; // Angle around the tube cross-section
+
+        const particleRadiusOffset = (Math.random() - 0.5) * radiusSpread;
+        const currentRadius = radius + particleRadiusOffset + Math.cos(tubeAngle) * tube * 0.5 * tubeSpread;
+        const currentZOffset = Math.sin(tubeAngle) * tube * 0.5 * tubeSpread;
+
+        positions[i3] = Math.cos(mainAngle) * currentRadius; // x
+        positions[i3 + 1] = Math.sin(mainAngle) * currentRadius; // y
+        positions[i3 + 2] = currentZOffset; // z
+
+        // Color variation
+        const minColorFactor = 1.0 - config.colorVariation;
+        const colorFactor = minColorFactor + Math.random() * config.colorVariation;
+        colors[i3] = baseColor.r * colorFactor;
+        colors[i3 + 1] = baseColor.g * colorFactor;
+        colors[i3 + 2] = baseColor.b * colorFactor;
+    }
+
+    particles.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+    particles.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+
+    const particleMaterial = new THREE.PointsMaterial({
+        size: config.size,
+        vertexColors: true,
+        transparent: true,
+        opacity: config.opacity,
+        blending: THREE.AdditiveBlending, // Nicer effect for overlapping particles
+        depthWrite: false, // Prevent particles obscuring things behind them
+    });
+
+    const particleSystem = new THREE.Points(particles, particleMaterial);
+    particleSystem.name = "particleSystem"; // For retrieval during animation
+    return particleSystem;
+}
+
+function createPortalLabel(labelData, portalColor) {
+    const config = { ...defaultLabelConfig, ...labelData };
+    const canvas = document.createElement('canvas');
+    const context = canvas.getContext('2d');
+    canvas.width = config.canvasWidth;
+    canvas.height = config.canvasHeight;
+
+    // Transparent background
+    context.fillStyle = 'rgba(0,0,0,0)';
+    context.fillRect(0, 0, canvas.width, canvas.height);
+
+    // Text Style
+    context.fillStyle = labelData.fillStyle ?? `#${(portalColor ?? 0xffffff).toString(16).padStart(6, '0')}`; // Use portal color if fillStyle not specified
+    context.font = config.font;
+    context.textAlign = 'center';
+    context.textBaseline = 'middle';
+    context.fillText(config.text, canvas.width / 2, canvas.height / 2);
+
+    const texture = new THREE.CanvasTexture(canvas);
+    texture.needsUpdate = true;
+
+    const labelGeometry = new THREE.PlaneGeometry(config.planeWidth, config.planeHeight);
+    const labelMaterial = new THREE.MeshBasicMaterial({
+        map: texture,
+        transparent: true,
+        side: THREE.DoubleSide,
+        depthWrite: false
+    });
+    const labelMesh = new THREE.Mesh(labelGeometry, labelMaterial);
+    return labelMesh;
 }
 
 
-/**
- * Fetches the list of portals for the current world. (Less used now with subscribe)
- * Returns an array of portal data objects, merged with defaults.
- * Can return an empty array while loading worldId or data.
- */
-export function getPortalList() {
-    if (!currentWorldId) return []; // Wait for world ID
-    try {
-        const portals = room.collection(PORTAL_COLLECTION_TYPE)
-            .filter({ worldId: currentWorldId })
-            .getList();
-        // Reverse is needed because getList returns newest first
-        return portals.map(mergeWithDefaults).reverse();
-    } catch (error) {
-        console.error("Error getting portal list:", error);
-        return [];
-    }
-}
+// --- Portal Update and Animation ---
 
-/**
- * Subscribes to changes in the portal list for the current world.
- * The callback function will receive the updated list of portals (merged with defaults).
- * Returns the unsubscribe function (or a Promise that resolves to it).
- */
-export function subscribeToPortals(callback) {
-    const performSubscription = (worldId) => {
-        console.log("Subscribing to portals for world:", worldId);
-        if (!worldId) {
-             console.error("Cannot subscribe to portals without a valid world ID.");
-             return () => { console.warn("Unsubscribe called on failed subscription."); }; // Return a no-op unsub function
-        }
-        try {
-            const filter = room.collection(PORTAL_COLLECTION_TYPE).filter({ worldId: worldId });
-            const unsubscribe = filter.subscribe((portals) => {
-                // Reverse is needed because subscribe/getList returns newest first by default
-                callback(portals.map(mergeWithDefaults).reverse());
-            });
-            // Trigger initial fetch for the callback immediately after subscribing
-            callback(filter.getList().map(mergeWithDefaults).reverse());
-            return unsubscribe;
-        } catch (error) {
-            console.error("Error subscribing to portal collection:", error);
-             return () => { console.warn("Unsubscribe called on failed subscription."); }; // Return a no-op unsub function
-        }
-    };
+function updatePortalsInScene(portalRecords) {
+    if (!sceneRef) return;
+    console.log("Updating portals in scene:", portalRecords.length);
 
-    if (currentWorldId) {
-        return performSubscription(currentWorldId); // World ID ready, subscribe sync
-    } else {
-        // World ID not ready, wait for the promise and then subscribe
-        console.log("World ID not ready, waiting for info...");
-        return worldInfoPromise.then(worldId => {
-            return performSubscription(worldId); // Subscribe async
-        }).catch(err => {
-             console.error("Failed to get world ID for subscription:", err);
-             return () => { console.warn("Unsubscribe called on failed subscription."); }; // Return no-op
-        });
-    }
-}
+    const currentPortalIds = new Set(activePortals.keys());
+    const newPortalIds = new Set();
 
-/**
- * Creates a new portal record in the database.
- * @param {object} portalData - Initial data for the portal. Defaults will be merged.
- * @returns {Promise<object>} The created portal record.
- */
-export async function createPortalRecord(portalData) {
-     // Ensure world ID is available
-    if (!currentWorldId) {
-        await worldInfoPromise; // Wait for world ID fetch if needed
-        if (!currentWorldId) throw new Error("Could not get world ID to create portal.");
-    }
-     // Ensure portalData includes the worldId before merging defaults
-    const dataWithWorldId = { ...portalData, worldId: currentWorldId };
-    const dataToCreate = mergeWithDefaults(dataWithWorldId);
+    for (const portalData of portalRecords) {
+        newPortalIds.add(portalData.id);
 
-    // Convert THREE vectors/eulers back to plain objects if they were passed in
-    // (Should ideally happen before mergeWithDefaults if using THREE objects as input)
-    if (dataToCreate.position instanceof THREE.Vector3) {
-        dataToCreate.position = { x: dataToCreate.position.x, y: dataToCreate.position.y, z: dataToCreate.position.z };
-    }
-    if (dataToCreate.rotation instanceof THREE.Euler) {
-        dataToCreate.rotation = { x: dataToCreate.rotation.x, y: dataToCreate.rotation.y, z: dataToCreate.rotation.z };
-    }
+        if (activePortals.has(portalData.id)) {
+            // Portal exists, update it (simple remove/add for now)
+            // TODO: Implement more granular updates (position, color, etc.) if needed for performance
+            const existing = activePortals.get(portalData.id);
+            sceneRef.remove(existing.group);
+            activePortals.delete(portalData.id);
 
-    console.log("Attempting to create portal record:", dataToCreate);
-    try {
-        const record = await room.collection(PORTAL_COLLECTION_TYPE).create(dataToCreate);
-        console.log("Portal record created successfully:", record.id);
-        return record;
-    } catch (error) {
-        console.error("Error creating portal record:", error);
-        throw error;
-    }
-}
+            const newGroup = createPortalMesh(portalData);
+            sceneRef.add(newGroup);
+            const newBox = new THREE.Box3().setFromObject(newGroup);
+            activePortals.set(portalData.id, { group: newGroup, data: portalData, box: newBox });
+             console.log(`Portal updated: ${portalData.label?.text || portalData.id}`);
 
-// --- Helper functions (example of how you might add portals for testing) ---
-
-export async function createDefaultStartPortal() {
-    // Ensure world ID is available
-    if (!currentWorldId) await worldInfoPromise;
-    if (!currentWorldId) {
-         console.error("Cannot create start portal without world ID.");
-         return null;
-    }
-
-    // Check if a start portal already exists for this world
-    const existingPortals = getPortalList(); // Use synchronous getList here for a quick check
-    const hasStartPortal = existingPortals.some(p => p.worldId === currentWorldId && !p.targetUrlBase);
-
-    if (!hasStartPortal) {
-        console.log("No start portal found for this world, creating default one...");
-        const startData = {
-            // Explicitly set properties for a start portal, overriding defaults if needed
-            position: { x: 0, y: defaultPortalData.position.y, z: 0 }, // Position at origin
-            rotation: { x: 0, y: 0, z: 0 },
-            color: 0xff0000, // Red
-            label: "START",
-            targetUrlBase: null, // Explicitly null for start portal
-            refUrl: 'portal--api.on.websim.ai', // Example reference URL (where you came from)
-            worldId: currentWorldId // Ensure it has the correct world ID
-        };
-        return createPortalRecord(startData); // Let createPortalRecord handle merging other defaults
-    } else {
-        console.log("Start portal already exists for this world.");
-        return null; // Don't create duplicates
-    }
-}
-
-export async function createDefaultExitPortal(target = 'https://portal.pieter.com', label = 'EXIT', position = { x: 0, y: 10, z: -200 }) {
-     // Ensure world ID is available
-    if (!currentWorldId) await worldInfoPromise;
-     if (!currentWorldId) {
-        console.error("Cannot create exit portal without world ID.");
-        return null;
-    }
-
-     // Check if an exit portal with the same targetUrlBase already exists
-     const existingPortals = getPortalList();
-     const hasExitPortal = existingPortals.some(p => p.worldId === currentWorldId && p.targetUrlBase === target);
-
-     if (!hasExitPortal) {
-        console.log(`No exit portal found for target ${target}, creating default one...`);
-         const exitData = {
-            position: position,
-            rotation: { x: 0, y: 0, z: 0 },
-            color: 0x00ff00, // Green
-            label: label,
-            targetUrlBase: target, // Makes it an exit portal
-            refUrl: null, // Exit portals don't need refUrl
-            worldId: currentWorldId // Ensure it has the correct world ID
-        };
-         return createPortalRecord(exitData);
-     } else {
-         console.log(`Exit portal for target ${target} already exists.`);
-         return null;
-     }
-}
-
-// Optional: Add functions to easily add/manage portals via console for debugging
-window.debugCreatePortal = createPortalRecord;
-window.debugCreateDefaultStart = createDefaultStartPortal;
-window.debugCreateDefaultExit = createDefaultExitPortal;
-// Add a way to clear portals for the current world (use with caution!)
-window.debugClearMyPortals = async () => {
-    if (!currentWorldId) await worldInfoPromise;
-    if (!currentWorldId) { console.error("No world ID"); return; }
-    console.warn(`Attempting to delete all portals for world ${currentWorldId}...`);
-    const myUsername = room.self?.profile.username; // Assuming WebsimSocket exposes self profile
-    if (!myUsername) { console.error("Could not get own username."); return; }
-
-    const portals = room.collection(PORTAL_COLLECTION_TYPE)
-        .filter({ worldId: currentWorldId })
-        .getList();
-
-    let deletedCount = 0;
-    for (const portal of portals) {
-        // IMPORTANT: Check ownership before deleting if permissions allow
-        if (portal.username === myUsername) {
-            try {
-                await room.collection(PORTAL_COLLECTION_TYPE).delete(portal.id);
-                console.log(`Deleted portal ${portal.id}`);
-                deletedCount++;
-            } catch (error) {
-                console.error(`Failed to delete portal ${portal.id}:`, error);
-            }
         } else {
-             console.log(`Skipping portal ${portal.id} (not owned by ${myUsername})`);
+            // New portal, create and add it
+            const portalGroup = createPortalMesh(portalData);
+            sceneRef.add(portalGroup);
+            const portalBox = new THREE.Box3().setFromObject(portalGroup);
+            activePortals.set(portalData.id, { group: portalGroup, data: portalData, box: portalBox });
+            console.log(`Portal added: ${portalData.label?.text || portalData.id}`);
         }
     }
-    console.log(`Deletion attempt complete. Deleted ${deletedCount} portals owned by you.`);
-};
 
-console.log("Portal Manager initialized. Use debug functions in console (e.g., debugCreateDefaultStart(), debugClearMyPortals()).");
+    // Remove portals that are no longer in the database
+    for (const portalId of currentPortalIds) {
+        if (!newPortalIds.has(portalId)) {
+            const portalToRemove = activePortals.get(portalId);
+            if (portalToRemove) {
+                sceneRef.remove(portalToRemove.group);
+                activePortals.delete(portalId);
+                console.log(`Portal removed: ${portalToRemove.data.label?.text || portalId}`);
+            }
+        }
+    }
+
+    // Update bounding boxes after potential position changes
+    for (const portal of activePortals.values()) {
+        portal.group.updateMatrixWorld(true);
+        portal.box.setFromObject(portal.group);
+    }
+}
+
+
+function animatePortalParticles(particleSystem, portalData, elapsedTime, delta) {
+    if (!particleSystem) return;
+
+    const config = { ...defaultParticleConfig, ...(portalData.particles ?? {}) };
+    const positions = particleSystem.geometry.attributes.position.array;
+    const count = positions.length / 3;
+
+    const freq = config.oscillationFreq;
+    const amp = config.oscillationAmplitude * config.animationSpeed;
+    const phase = config.phaseMultiplier;
+    const swirl = config.swirlSpeed * config.animationSpeed * 100; // Scale swirl for noticeable effect
+
+    for (let i = 0; i < count; i++) {
+        // Apply oscillation/pulsing (Example: scale radius slightly)
+        // More complex animations can be added here
+        // const i3 = i * 3;
+        // const timeOffset = elapsedTime * freq + i * phase;
+        // const scaleFactor = 1.0 + Math.sin(timeOffset) * amp;
+        // // Example: Modify positions based on scaleFactor (be careful with this)
+    }
+    // particleSystem.geometry.attributes.position.needsUpdate = true; // Uncomment if positions are modified
+
+    // Apply swirl rotation
+    particleSystem.rotation.z += swirl * delta;
+}
+
+export function animateAllPortals(elapsedTime, delta) {
+    for (const portal of activePortals.values()) {
+        const particleSystem = portal.group.getObjectByName('particleSystem');
+        if (particleSystem) {
+            animatePortalParticles(particleSystem, portal.data, elapsedTime, delta);
+        }
+    }
+}
+
+// --- Initialization and Public API ---
+
+// Function to create default portals if none exist
+async function ensureDefaultPortals() {
+    const existingPortals = portalCollection.getList();
+    if (existingPortals.length === 0) {
+        console.log("No portals found in DB, creating defaults...");
+        try {
+            await portalCollection.create(defaultEntryPortalData);
+            await portalCollection.create(defaultExitPortalData);
+            console.log("Default portals created.");
+        } catch (error) {
+            console.error("Error creating default portals:", error);
+        }
+    } else {
+         console.log(`Found ${existingPortals.length} portals in DB.`);
+    }
+}
+
+export async function initPortalManager(scene) {
+    if (!scene) {
+        console.error("Portal Manager requires a THREE.Scene object.");
+        return;
+    }
+    sceneRef = scene;
+
+    // Check and potentially create default portals on initialization
+    await ensureDefaultPortals();
+
+    // Subscribe to portal changes
+    portalCollection.subscribe(updatePortalsInScene);
+
+    // Initial load
+    updatePortalsInScene(portalCollection.getList());
+    console.log("Portal Manager Initialized.");
+}
+
+export function getPortals() {
+    // Return a copy or immutable version if needed, for now return the map directly
+    return activePortals;
+}
+
+export function getPortalDataById(portalId) {
+    return activePortals.get(portalId)?.data || null;
+}

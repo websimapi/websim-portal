@@ -2,7 +2,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Portal Flight Sim (DB)</title>
+    <title>Infinite Plane Portal</title>
     <style>
         body { margin: 0; overflow: hidden; background-color: #000; }
         canvas { display: block; }
@@ -30,16 +30,18 @@
         A/D: Turn Left/Right<br>
         Space: Ascend<br>
         Shift: Descend<br>
-        Mouse: Look Around (Orbit Camera) <br>
-        <small><i>Portals loaded from DB. Use console functions (e.g., debugCreateDefaultStart) if needed. Approach portals to activate.</i></small>
+        Mouse: Look Around (Orbit Camera)
     </div>
-    <!-- Include Websim Socket Client -->
-    <script src="/websim/websim-socket.js"></script>
+    <!-- Include Websim Socket library -->
+    <script src="https://websim.ai/websim.js"></script>
     <script type="importmap">
         {
             "imports": {
                 "three": "https://unpkg.com/three@0.161.0/build/three.module.js",
-                "three/addons/": "https://unpkg.com/three@0.161.0/examples/jsm/"
+                "three/addons/": "https://unpkg.com/three@0.161.0/examples/jsm/",
+                "./player-controls.js": "./player-controls.js",
+                "./config.js": "./config.js",
+                "./portal-manager.js": "./portal-manager.js"
             }
         }
     </script>
