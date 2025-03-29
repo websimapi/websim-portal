@@ -5,15 +5,17 @@ import * as THREE from 'three';
 export const SPAWN_POINT_X = 0;
 /* @tweakable Default Y spawn coordinate if start portal is active */
 export const SPAWN_POINT_Y = 50; // Adjusted Y to avoid ground collision if ground is at 0
-/* @tweakable Default Z spawn coordinate if start portal is active */
+/* @tweakable Default Z spawn coordinate if start portal is active. Player will spawn slightly in front of this. */
 export const SPAWN_POINT_Z = 0;
+/* @tweakable Offset in front of the start portal where the player spawns */
+export const SPAWN_OFFSET_Z = 25; // Distance in front of portal center
 
 /* @tweakable Start Portal Configuration */
 export const startPortalConfig = {
   /* @tweakable Initial position of the start portal */
   position: new THREE.Vector3(SPAWN_POINT_X, SPAWN_POINT_Y, SPAWN_POINT_Z), // Use constants defined above
   /* @tweakable Initial rotation of the start portal (Euler angles in radians) */
-  rotation: new THREE.Euler(0.35, 0, 0),
+  rotation: new THREE.Euler(0, 0, 0), // Face towards positive Z initially
   /* @tweakable Geometry of the portal ring {radius, tube, radialSegments, tubularSegments} */
   torusGeometry: { radius: 15, tube: 2, radialSegments: 16, tubularSegments: 100 },
   /* @tweakable Material of the portal ring {color, emissive, transparent, opacity} */
@@ -24,12 +26,26 @@ export const startPortalConfig = {
   innerMaterial: { color: 0xff0000, transparent: true, opacity: 0.5, side: THREE.DoubleSide },
   /* @tweakable Number of particles */
   particleCount: 1000,
+   /* @tweakable How far particles spread out along the tube's axis */
+  particleTubeSpreadFactor: 1.5,
+  /* @tweakable How far particles spread out radially from the main ring */
+  particleRadiusSpreadFactor: 2.0,
   /* @tweakable Material of the particles {size, vertexColors, transparent, opacity} */
   particleMaterial: { size: 0.2, vertexColors: true, transparent: true, opacity: 0.6 },
   /* @tweakable Base color of the particles */
   particleColor: new THREE.Color(0xff0000),
   /* @tweakable Speed multiplier for particle animation */
-  particleAnimationSpeed: 0.05,
+  particleAnimationSpeed: 0.05, // General speed control (used below)
+  /* @tweakable Frequency of particle oscillation */
+  particleOscillationFreq: 5.0,
+  /* @tweakable Amplitude (intensity) of particle oscillation */
+  particleOscillationAmplitude: 0.1,
+  /* @tweakable Speed of particle swirling around the Z axis */
+  particleSwirlSpeed: 0.001,
+  /* @tweakable Phase multiplier for particle oscillation variation */
+  particlePhaseMultiplier: 0.5,
+  /* @tweakable Color variation factor (0-1) for particles */
+  particleColorVariation: 0.2,
    /* @tweakable Distance from center for player to be considered 'near' */
   activationDistance: 50,
    /* @tweakable Delay in milliseconds before redirection after entering activation distance */
@@ -41,9 +57,9 @@ export const startPortalConfig = {
 /* @tweakable Exit Portal Configuration */
 export const exitPortalConfig = {
   /* @tweakable Initial position of the exit portal */
-  position: new THREE.Vector3(-200, 200, -300),
+  position: new THREE.Vector3(0, 50, -150), // Moved closer and lower for visibility
   /* @tweakable Initial rotation of the exit portal (Euler angles in radians) */
-  rotation: new THREE.Euler(0.35, 0, 0),
+  rotation: new THREE.Euler(0, 0, 0), // Face towards positive Z
   /* @tweakable Geometry of the portal ring {radius, tube, radialSegments, tubularSegments} */
   torusGeometry: { radius: 15, tube: 2, radialSegments: 16, tubularSegments: 100 },
   /* @tweakable Material of the portal ring {color, emissive, transparent, opacity} */
@@ -73,12 +89,26 @@ export const exitPortalConfig = {
   },
   /* @tweakable Number of particles */
   particleCount: 1000,
+  /* @tweakable How far particles spread out along the tube's axis */
+  particleTubeSpreadFactor: 1.5,
+  /* @tweakable How far particles spread out radially from the main ring */
+  particleRadiusSpreadFactor: 2.0,
   /* @tweakable Material of the particles {size, vertexColors, transparent, opacity} */
   particleMaterial: { size: 0.2, vertexColors: true, transparent: true, opacity: 0.6 },
   /* @tweakable Base color of the particles */
   particleColor: new THREE.Color(0x00ff00),
   /* @tweakable Speed multiplier for particle animation */
-  particleAnimationSpeed: 0.05,
+  particleAnimationSpeed: 0.05, // General speed control (used below)
+  /* @tweakable Frequency of particle oscillation */
+  particleOscillationFreq: 5.0,
+  /* @tweakable Amplitude (intensity) of particle oscillation */
+  particleOscillationAmplitude: 0.1,
+  /* @tweakable Speed of particle swirling around the Z axis */
+  particleSwirlSpeed: 0.001,
+  /* @tweakable Phase multiplier for particle oscillation variation */
+  particlePhaseMultiplier: 0.5,
+   /* @tweakable Color variation factor (0-1) for particles */
+  particleColorVariation: 0.2,
   /* @tweakable Distance from center for player to be considered 'near' */
   activationDistance: 50,
   /* @tweakable If true, player must intersect the portal's bounding box to redirect. If false, distance check is enough. */
@@ -87,6 +117,10 @@ export const exitPortalConfig = {
   targetUrlBase: 'https://portal.pieter.com', // Example URL
   /* @tweakable List of query parameters to automatically forward to the target URL */
   queryParamsToForward: ['username', 'color', 'speed'], // Add any other params needed
+  /* @tweakable Forward all other query parameters not explicitly listed */
+  forwardAllOtherParams: true,
+  /* @tweakable Delay in milliseconds before redirection occurs (0 for immediate) */
+  redirectionDelay: 0,
 };
 
 /* @tweakable Player Configuration (Example - replace with your actual player setup) */
@@ -99,6 +133,12 @@ export const playerConfig = {
     color: 0x0000ff,
     /* @tweakable Player speed (used for forwarding parameter, not for movement here) */
     speed: 5, // Example value
+    /* @tweakable Enable player bobbing animation */
+    enableBobbing: true,
+    /* @tweakable Speed of the player bobbing animation */
+    bobbingSpeed: 2,
+    /* @tweakable Amplitude of the player bobbing animation */
+    bobbingAmplitude: 0.5,
 };
 
 /* @tweakable Scene background color */
