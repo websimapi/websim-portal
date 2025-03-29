@@ -133,8 +133,14 @@ export const playerConfig = {
     color: 0x0000ff,
     /* @tweakable Player horizontal movement speed (units per second) */
     horizontalSpeed: 25.0,
-    /* @tweakable Player vertical movement (fly) speed (units per second) */
-    verticalSpeed: 20.0,
+    /* @tweakable Player vertical thrust power when holding fly buttons (units/s^2) */
+    verticalThrust: 60.0,
+    /* @tweakable Downward acceleration when falling (units/s^2) */
+    gravity: 35.0,
+    /* @tweakable Maximum vertical speed when falling (units/s) */
+    maxFallSpeed: 40.0,
+    /* @tweakable Maximum vertical speed when flying up (units/s) */
+    maxFlySpeed: 30.0,
     /* @tweakable Enable player bobbing animation */
     enableBobbing: true,
     /* @tweakable Speed of the player bobbing animation */
@@ -171,3 +177,5 @@ export const cameraNear = 0.1;
 export const cameraFar = 2000;
 /* @tweakable Controls damping factor for smoother camera movement */
 export const controlsDampingFactor = 0.05;
+/* @tweakable How quickly the camera target snaps to the player position (0=instant, 1=never) - lower is faster */
+export const cameraTargetLag = 0.1;

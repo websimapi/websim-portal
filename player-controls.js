@@ -3,6 +3,8 @@ import * as THREE from 'three';
 const keyboardState = {};
 let playerMesh;
 let playerConfigRef; // Store reference to config for access in update loop
+let velocityY = 0; // Vertical velocity for gravity/flying
+let isGrounded = false;
 
 // --- Initialization ---
 
@@ -24,6 +26,13 @@ export function initPlayer(scene, config, initialPosition) {
         keyboardState[event.code] = false;
     });
 
+    // Set initial grounded state
+    const groundY = 0; // Assuming ground is at Y=0
+    const minY = groundY + playerConfigRef.size.height / 2;
+    isGrounded = playerMesh.position.y <= minY;
+    velocityY = 0;
+
+
     return {
         player: playerMesh,
         updatePlayerMovement: updatePlayerMovement // Expose the update function
@@ -33,13 +42,21 @@ export function initPlayer(scene, config, initialPosition) {
 // --- Update Loop ---
 
 function updatePlayerMovement(delta, elapsedTime, camera) {
-    if (!playerMesh || !playerConfigRef) return;
+    if (!playerMesh || !playerConfigRef) return false;
 
     /* @tweakable Player horizontal movement speed (units per second) */
     const moveSpeed = playerConfigRef.horizontalSpeed * delta;
-    /* @tweakable Player vertical movement (fly) speed (units per second) */
-    const flySpeed = playerConfigRef.verticalSpeed * delta;
+    /* @tweakable Player vertical thrust power when holding fly buttons (units/s^2) */
+    const thrust = playerConfigRef.verticalThrust * delta;
+    /* @tweakable Downward acceleration when falling (units/s^2) */
+    const gravity = playerConfigRef.gravity * delta;
+    /* @tweakable Maximum vertical speed when falling (units/s) */
+    const maxFallSpeed = playerConfigRef.maxFallSpeed;
+    /* @tweakable Maximum vertical speed when flying up (units/s) */
+    const maxFlySpeed = playerConfigRef.maxFlySpeed;
+
     const moveDirection = new THREE.Vector3();
+    let isMovingHorizontally = false;
 
     // --- Horizontal Movement (relative to camera) ---
     const forward = new THREE.Vector3();
@@ -52,52 +69,80 @@ function updatePlayerMovement(delta, elapsedTime, camera) {
 
     if (keyboardState['KeyW']) {
         moveDirection.add(forward);
+        isMovingHorizontally = true;
     }
     if (keyboardState['KeyS']) {
         moveDirection.sub(forward);
+        isMovingHorizontally = true;
     }
     if (keyboardState['KeyA']) {
         moveDirection.add(right); // Move left relative to camera
+        isMovingHorizontally = true;
     }
     if (keyboardState['KeyD']) {
         moveDirection.sub(right); // Move right relative to camera
+        isMovingHorizontally = true;
     }
 
     moveDirection.normalize(); // Ensure consistent speed regardless of diagonal movement
     playerMesh.position.addScaledVector(moveDirection, moveSpeed);
 
-    // --- Vertical Movement (Flying) ---
-    let verticalMovement = 0;
+    // --- Vertical Movement (Physics Based) ---
+    const groundY = 0; // Define ground level
+    /* @tweakable Minimum Y position the player can reach (usually half height) */
+    const minY = groundY + playerConfigRef.size.height / 2;
+
+    // Apply gravity if not grounded
+    if (!isGrounded) {
+        velocityY -= gravity;
+    }
+
+    // Apply thrust based on input
     if (keyboardState['Space']) {
-        verticalMovement += flySpeed;
+        velocityY += thrust;
+        isGrounded = false; // No longer grounded if thrusting up
     }
     if (keyboardState['ShiftLeft'] || keyboardState['ShiftRight']) {
-        verticalMovement -= flySpeed;
-    }
-
-    // --- Apply Bobbing (if enabled and not flying) ---
-    const isFlying = keyboardState['Space'] || keyboardState['ShiftLeft'] || keyboardState['ShiftRight'];
-    let yPosition = playerMesh.position.y; // Start with current y
-
-    if (isFlying) {
-        yPosition += verticalMovement;
-    } else {
-        // Apply bobbing only when not actively flying up/down
-        /* @tweakable Enable player bobbing animation */
-        if (playerConfigRef.enableBobbing) {
-             // Calculate bobbing offset based on a base height
-            const baseHeight = playerConfigRef.size.height / 2;
-            /* @tweakable Amplitude of the player bobbing animation */
-            const bobOffset = Math.sin(elapsedTime * playerConfigRef.bobbingSpeed) * playerConfigRef.bobbingAmplitude;
-            yPosition = baseHeight + bobOffset; // Set y based on bobbing
-        } else {
-            // If bobbing is disabled and not flying, keep player at base height
-            yPosition = playerConfigRef.size.height / 2;
+        // Allow downward thrust only if not grounded or if already moving down
+        if (!isGrounded || velocityY < 0) {
+             velocityY -= thrust;
         }
+        isGrounded = false; // No longer grounded if thrusting down
     }
 
-     // Prevent player from going below ground (adjust if ground is not at y=0)
-     /* @tweakable Minimum Y position the player can reach (usually half height) */
-     const minY = playerConfigRef.size.height / 2;
-     playerMesh.position.y = Math.max(yPosition, minY);
+    // Clamp vertical speed
+    velocityY = Math.max(velocityY, -maxFallSpeed); // Clamp falling speed
+    velocityY = Math.min(velocityY, maxFlySpeed);   // Clamp flying speed
+
+    // Calculate potential new Y position
+    let nextY = playerMesh.position.y + velocityY * delta;
+    let baseHeightForBobbing = minY; // Base height if grounded
+
+    // Check for ground collision
+    if (nextY <= minY) {
+        nextY = minY; // Land on ground
+        if (velocityY < 0) { // Only reset velocity if moving downwards
+           velocityY = 0; // Stop vertical movement
+        }
+        isGrounded = true;
+    } else {
+        isGrounded = false; // Player is in the air
+        baseHeightForBobbing = nextY; // Base height is current flying height if not grounded
+    }
+
+
+    // --- Apply Bobbing (if enabled, grounded, and moving) ---
+    let finalY = nextY;
+    /* @tweakable Enable player bobbing animation */
+    if (playerConfigRef.enableBobbing && isGrounded && isMovingHorizontally) {
+        /* @tweakable Amplitude of the player bobbing animation */
+        const bobOffset = Math.sin(elapsedTime * playerConfigRef.bobbingSpeed) * playerConfigRef.bobbingAmplitude;
+        finalY = minY + bobOffset; // Apply bobbing relative to ground level
+    }
+
+    // Apply final position
+    playerMesh.position.y = finalY;
+
+
+    return isMovingHorizontally; // Return true if WASD keys were pressed
 }

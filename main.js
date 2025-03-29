@@ -10,7 +10,7 @@ import {
     directionalLightColor, directionalLightIntensity, directionalLightPosition,
     groundColor, groundSize,
     cameraVerticalOffset, cameraDistanceOffset, cameraFov, cameraNear, cameraFar,
-    controlsDampingFactor // Import new config value
+    controlsDampingFactor, cameraTargetLag
 } from './config.js';
 
 let scene, camera, renderer, player, clock, controls;
@@ -18,8 +18,9 @@ let startPortalGroup, startPortalBox, startPortalParticles;
 let exitPortalGroup, exitPortalBox, exitPortalParticles;
 let startPortalActivationTimer = null;
 let preloadFrame = null;
-let isNearExitPortal = false; 
+let isNearExitPortal = false;
 let updatePlayerMovement;
+let smoothTarget = new THREE.Vector3();
 
 function init() {
     scene = new THREE.Scene();
@@ -63,7 +64,7 @@ function init() {
 
     const playerControlData = initPlayer(scene, playerConfig, initialPlayerPosition);
     player = playerControlData.player;
-    updatePlayerMovement = playerControlData.updatePlayerMovement; 
+    updatePlayerMovement = playerControlData.updatePlayerMovement;
 
     if (startPortalConfig.enabled) {
         startPortalGroup = createPortal(startPortalConfig);
@@ -88,12 +89,13 @@ function init() {
 
     camera.position.set(player.position.x, player.position.y + cameraVerticalOffset, player.position.z + cameraDistanceOffset);
     camera.lookAt(player.position);
+    smoothTarget.copy(player.position);
 
     controls = new OrbitControls(camera, renderer.domElement);
-    controls.target.copy(player.position); 
-    controls.enablePan = false; 
-    controls.enableDamping = true; 
-    controls.dampingFactor = controlsDampingFactor; 
+    controls.target.copy(smoothTarget);
+    controls.enablePan = false;
+    controls.enableDamping = true;
+    controls.dampingFactor = controlsDampingFactor;
     controls.update();
 
     window.addEventListener('resize', onWindowResize, false);
@@ -119,7 +121,7 @@ function createPortal(config) {
     );
     const portalInnerMaterial = new THREE.MeshBasicMaterial(config.innerMaterial);
     const portalInner = new THREE.Mesh(portalInnerGeometry, portalInnerMaterial);
-    portalInner.name = "portalInner"; 
+    portalInner.name = "portalInner";
     portalGroup.add(portalInner);
 
     const particleCount = config.particleCount;
@@ -138,14 +140,14 @@ function createPortal(config) {
         const particleRadiusOffset = (Math.random() - 0.5) * radiusSpread;
         const particleRadius = radius + particleRadiusOffset;
 
-        positions[i3] = Math.cos(angle) * particleRadius; 
-        positions[i3 + 1] = Math.sin(angle) * particleRadius; 
+        positions[i3] = Math.cos(angle) * particleRadius;
+        positions[i3 + 1] = Math.sin(angle) * particleRadius;
 
         const zSpreadScale = Math.sqrt(Math.max(0, 1 - Math.pow(particleRadiusOffset / (radiusSpread * 0.5), 2)));
-        positions[i3 + 2] = (Math.random() - 0.5) * tubeSpread * zSpreadScale; 
+        positions[i3 + 2] = (Math.random() - 0.5) * tubeSpread * zSpreadScale;
 
-        const minColorFactor = 1.0 - config.particleColorVariation; 
-        const colorFactor = minColorFactor + Math.random() * config.particleColorVariation; 
+        const minColorFactor = 1.0 - config.particleColorVariation;
+        const colorFactor = minColorFactor + Math.random() * config.particleColorVariation;
         colors[i3] = baseColor.r * colorFactor;
         colors[i3 + 1] = baseColor.g * colorFactor;
         colors[i3 + 2] = baseColor.b * colorFactor;
@@ -187,7 +189,7 @@ function createPortalLabel(labelConfig) {
         map: texture,
         transparent: true,
         side: THREE.DoubleSide,
-        depthWrite: false 
+        depthWrite: false
     });
     const labelMesh = new THREE.Mesh(labelGeometry, labelMaterial);
     return labelMesh;
@@ -199,15 +201,14 @@ function animatePortalParticles(particleSystem, elapsedTime, config) {
     const count = positions.length / 3;
 
     const freq = config.particleOscillationFreq;
-    const amp = config.particleOscillationAmplitude * config.particleAnimationSpeed; 
+    const amp = config.particleOscillationAmplitude * config.particleAnimationSpeed;
     const phase = config.particlePhaseMultiplier;
-    const swirl = config.particleSwirlSpeed * config.particleAnimationSpeed * 100; 
-
+    const swirl = config.particleSwirlSpeed * config.particleAnimationSpeed * 100;
 
     for (let i = 0; i < count; i++) {
         const i3 = i * 3;
         const timeOffset = elapsedTime * freq + i * phase;
-        positions[i3 + 2] += Math.sin(timeOffset) * amp; 
+        positions[i3 + 2] += Math.sin(timeOffset) * amp;
 
     }
     particleSystem.geometry.attributes.position.needsUpdate = true;
@@ -220,12 +221,14 @@ function animate() {
     const delta = clock.getDelta();
     const elapsedTime = clock.getElapsedTime();
 
+    let playerIsMovingHorizontally = false;
     if (updatePlayerMovement) {
-        updatePlayerMovement(delta, elapsedTime, camera);
+        playerIsMovingHorizontally = updatePlayerMovement(delta, elapsedTime, camera);
     }
 
     if (controls && player) {
-        controls.target.copy(player.position);
+        smoothTarget.lerp(player.position, cameraTargetLag);
+        controls.target.copy(smoothTarget);
         controls.update();
     }
 
@@ -233,12 +236,12 @@ function animate() {
     animatePortalParticles(exitPortalParticles, elapsedTime, exitPortalConfig);
 
     if (player) {
-        player.updateMatrixWorld(); 
+        player.updateMatrixWorld();
         const playerBox = new THREE.Box3().setFromObject(player);
         const playerCenter = playerBox.getCenter(new THREE.Vector3());
 
         if (startPortalConfig.enabled && startPortalGroup) {
-            startPortalGroup.updateMatrixWorld(true); 
+            startPortalGroup.updateMatrixWorld(true);
             startPortalBox.setFromObject(startPortalGroup);
             const startPortalCenter = startPortalBox.getCenter(new THREE.Vector3());
             const distanceToStart = playerCenter.distanceTo(startPortalCenter);
@@ -257,7 +260,7 @@ function animate() {
                             }
 
                             const newParams = new URLSearchParams();
-                            newParams.append('portal', 'true'); 
+                            newParams.append('portal', 'true');
 
                             for (const [key, value] of urlParams) {
                                 if (key !== 'ref') {
@@ -275,7 +278,7 @@ function animate() {
                         } else {
                             console.warn("Near start portal, timer expired, but no 'ref' URL parameter found. Cannot redirect.");
                         }
-                        startPortalActivationTimer = null; 
+                        startPortalActivationTimer = null;
                     }, startPortalConfig.activationDelay);
                 }
             } else if (startPortalActivationTimer !== null) {
@@ -325,7 +328,7 @@ function buildNextPageUrl(baseUrl) {
     const currentParams = new URLSearchParams(window.location.search);
     const newParams = new URLSearchParams();
 
-    newParams.append('portal', 'true'); 
+    newParams.append('portal', 'true');
 
     const selfUsername = currentParams.get('username') || 'Guest';
     const playerColorString = '#' + playerConfig.color.toString(16).padStart(6, '0');
@@ -335,14 +338,14 @@ function buildNextPageUrl(baseUrl) {
     newParams.append('color', playerColor);
 
     for (const key of exitPortalConfig.queryParamsToForward) {
-        if (currentParams.has(key) && !newParams.has(key)) { 
+        if (currentParams.has(key) && !newParams.has(key)) {
             newParams.append(key, currentParams.get(key));
         }
     }
 
     if (exitPortalConfig.forwardAllOtherParams) {
         for (const [key, value] of currentParams) {
-            if (!newParams.has(key) && key !== 'portal' && key !== 'ref' ) {
+            if (!newParams.has(key) && key !== 'portal' && key !== 'ref') {
                 newParams.append(key, value);
             }
         }
@@ -354,30 +357,30 @@ function buildNextPageUrl(baseUrl) {
 }
 
 function preloadNextPage(baseUrl) {
-    if (!preloadFrame && !document.getElementById('preloadFrame')) { 
+    if (!preloadFrame && !document.getElementById('preloadFrame')) {
         const nextPageUrl = buildNextPageUrl(baseUrl);
         console.log("Preloading next page:", nextPageUrl);
 
         const iframe = document.createElement('iframe');
         iframe.id = 'preloadFrame';
-        iframe.style.position = 'absolute'; 
+        iframe.style.position = 'absolute';
         iframe.style.width = '1px';
         iframe.style.height = '1px';
-        iframe.style.opacity = '0.01'; 
-        iframe.style.pointerEvents = 'none'; 
-        iframe.style.left = '-10px'; 
+        iframe.style.opacity = '0.01';
+        iframe.style.pointerEvents = 'none';
+        iframe.style.left = '-10px';
         iframe.style.top = '-10px';
 
         iframe.src = nextPageUrl;
         iframe.onerror = () => {
             console.error("Failed to preload URL:", nextPageUrl);
-            preloadFrame = null; 
+            preloadFrame = null;
             if(iframe.parentNode) {
-                iframe.remove(); 
+               iframe.remove();
             }
         };
         document.body.appendChild(iframe);
-        preloadFrame = iframe; 
+        preloadFrame = iframe;
     }
 }
 
@@ -389,7 +392,7 @@ function redirectToNextPage(baseUrl) {
             window.location.href = nextPageUrl;
         }, exitPortalConfig.redirectionDelay);
     } else {
-        window.location.href = nextPageUrl; 
+        window.location.href = nextPageUrl;
     }
 }
 
