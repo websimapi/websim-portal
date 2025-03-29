@@ -1,107 +1,136 @@
 import * as THREE from 'three';
 
 // --- Constants ---
-/* @tweakable Default X spawn coordinate if no entry portal specified */
+/* @tweakable Default X spawn coordinate if start portal is active */
 export const SPAWN_POINT_X = 0;
-/* @tweakable Default Y spawn coordinate if no entry portal specified */
-export const SPAWN_POINT_Y = 10;
-/* @tweakable Default Z spawn coordinate if no entry portal specified */
-export const SPAWN_POINT_Z = 60; // Default spawn further away if no portal
-/* @tweakable Offset in front of an entry portal where the player spawns (local Z) */
+/* @tweakable Default Y spawn coordinate if start portal is active */
+export const SPAWN_POINT_Y = 10; // Lower default Y for plane start
+/* @tweakable Default Z spawn coordinate if start portal is active. Player will spawn slightly in front of this. */
+export const SPAWN_POINT_Z = 0;
+/* @tweakable Offset in front of the start portal where the player spawns */
 export const SPAWN_OFFSET_Z = 25; // Distance in front of portal center
 
-/* @tweakable Default Portal Geometry Configuration */
-export const defaultPortalGeometry = {
-  /* @tweakable Default radius of the portal ring */
-  radius: 15,
-  /* @tweakable Default thickness of the portal ring tube */
-  tube: 2,
-  /* @tweakable Default radial segments for the portal ring */
-  radialSegments: 16,
-  /* @tweakable Default tubular segments for the portal ring */
-  tubularSegments: 100,
-  /* @tweakable Default radius of the portal inner surface */
-  innerRadius: 13, // Should be radius - tube radius
-  /* @tweakable Default segments for the portal inner surface */
-  innerSegments: 32,
+/* @tweakable Start Portal Configuration (Visual Only, Not Persisted) */
+export const startPortalConfig = {
+  /* @tweakable Initial position of the start portal */
+  position: new THREE.Vector3(SPAWN_POINT_X, SPAWN_POINT_Y, SPAWN_POINT_Z),
+  /* @tweakable Initial rotation of the start portal (Euler angles in radians) */
+  rotation: new THREE.Euler(0, 0, 0), // Face towards positive Z initially
+  /* @tweakable Geometry of the portal ring {radius, tube, radialSegments, tubularSegments} */
+  torusGeometry: { radius: 15, tube: 2, radialSegments: 16, tubularSegments: 100 },
+  /* @tweakable Material of the portal ring {color, emissive, transparent, opacity} */
+  torusMaterial: { color: 0xff0000, emissive: 0xff0000, transparent: true, opacity: 0.8 },
+  /* @tweakable Geometry of the portal inner surface {radius, segments} */
+  innerGeometry: { radius: 13, segments: 32 },
+   /* @tweakable Material of the portal inner surface {color, transparent, opacity, side} */
+  innerMaterial: { color: 0xff0000, transparent: true, opacity: 0.5, side: THREE.DoubleSide },
+  /* @tweakable Number of particles */
+  particleCount: 1000,
+   /* @tweakable How far particles spread out along the tube's axis */
+  particleTubeSpreadFactor: 1.5,
+  /* @tweakable How far particles spread out radially from the main ring */
+  particleRadiusSpreadFactor: 2.0,
+  /* @tweakable Material of the particles {size, vertexColors, transparent, opacity} */
+  particleMaterial: { size: 0.2, vertexColors: true, transparent: true, opacity: 0.6 },
+  /* @tweakable Base color of the particles */
+  particleColor: new THREE.Color(0xff0000), 
+  /* @tweakable Speed multiplier for particle animation */
+  particleAnimationSpeed: 0.05,
+  /* @tweakable Frequency of particle oscillation */
+  particleOscillationFreq: 5.0,
+  /* @tweakable Amplitude (intensity) of particle oscillation */
+  particleOscillationAmplitude: 0.1,
+  /* @tweakable Speed of particle swirling around the Z axis */
+  particleSwirlSpeed: 0.001,
+  /* @tweakable Phase multiplier for particle oscillation variation */
+  particlePhaseMultiplier: 0.5,
+  /* @tweakable Color variation factor (0-1) for particles */
+  particleColorVariation: 0.2,
+   /* @tweakable Distance from center for player to be considered 'near' */
+  activationDistance: 50,
+   /* @tweakable Delay in milliseconds before redirection after entering activation distance */
+  activationDelay: 5000, 
+  /* @tweakable Whether the start portal is enabled (controlled by 'portal' URL parameter) */
+  enabled: false, 
 };
 
-/* @tweakable Default Portal Material Configuration */
-export const defaultPortalMaterial = {
-  /* @tweakable Default emissive color factor (multiplied by base color) */
-  emissiveFactor: 1.0,
-  /* @tweakable Default opacity for the portal ring */
-  torusOpacity: 0.8,
-  /* @tweakable Default opacity for the portal inner surface */
-  innerOpacity: 0.5,
-};
-
-/* @tweakable Default Portal Particle Configuration */
-export const defaultParticleConfig = {
-   /* @tweakable Default number of particles per portal */
-  count: 1000,
-  /* @tweakable Spread factor along the tube's cross-section (relative to tube radius) */
-  tubeSpreadFactor: 1.5,
-   /* @tweakable Spread factor radially outwards from the main ring (absolute units) */
-  radiusSpreadFactor: 1.0, // Spread radially from the main torus ring
-  /* @tweakable Default particle size */
-  size: 0.2,
-  /* @tweakable Default particle opacity */
-  opacity: 0.6,
-  /* @tweakable Default base color variation factor (0-1) */
-  colorVariation: 0.2,
-  /* @tweakable Default animation speed multiplier */
-  animationSpeed: 0.05,
-  /* @tweakable Default oscillation frequency (currently unused in animation) */
-  oscillationFreq: 5.0,
-  /* @tweakable Default oscillation amplitude (currently unused in animation) */
-  oscillationAmplitude: 0.1,
-  /* @tweakable Default swirl speed around the portal's local Z axis */
-  swirlSpeed: 0.001, // Keep low for subtle effect
-  /* @tweakable Default phase multiplier for oscillation variation (currently unused) */
-  phaseMultiplier: 0.5,
-};
-
-/* @tweakable Default Portal Label Configuration */
-export const defaultLabelConfig = {
-    /* @tweakable Default CSS font string for portal labels */
+/* @tweakable Default Exit Portal Configuration (Template for DB Records) */
+export const exitPortalConfig = {
+  /* @tweakable Default position for *newly created* exit portals relative to player (will be calculated in world space) */
+  creationOffset: new THREE.Vector3(0, 0, -200), 
+  /* @tweakable Default rotation for *newly created* exit portals (Euler angles in radians) */
+  creationRotation: new THREE.Euler(0, 0, 0), 
+  /* @tweakable Geometry of the portal ring {radius, tube, radialSegments, tubularSegments} */
+  torusGeometry: { radius: 15, tube: 2, radialSegments: 16, tubularSegments: 100 },
+  /* @tweakable Material of the portal ring {color, emissive, transparent, opacity} */
+  torusMaterial: { color: 0x00ff00, emissive: 0x00ff00, transparent: true, opacity: 0.8 },
+  /* @tweakable Geometry of the portal inner surface {radius, segments} */
+  innerGeometry: { radius: 13, segments: 32 },
+  /* @tweakable Material of the portal inner surface {color, transparent, opacity, side} */
+  innerMaterial: { color: 0x00ff00, transparent: true, opacity: 0.5, side: THREE.DoubleSide },
+  /* @tweakable Configuration for the portal label */
+  label: {
+    /* @tweakable Text displayed above the portal (Consider using target URL dynamically?) */
+    text: 'EXIT PORTAL',
+    /* @tweakable CSS font string for the label */
     font: 'bold 32px Arial',
-    /* @tweakable Default text color override (if null, uses portal color) */
-    fillStyle: null, // e.g., '#FFFFFF' or null to use portal color
-    /* @tweakable Default width of the texture canvas for labels */
+    /* @tweakable Color of the label text */
+    fillStyle: '#00ff00',
+    /* @tweakable Width of the texture canvas for the label */
     canvasWidth: 512,
-    /* @tweakable Default height of the texture canvas for labels */
+    /* @tweakable Height of the texture canvas for the label */
     canvasHeight: 64,
-    /* @tweakable Default width of the label plane in 3D space */
+    /* @tweakable Width of the label plane in 3D space */
     planeWidth: 30,
-    /* @tweakable Default height of the label plane in 3D space */
-    planeHeight: 4, // Adjusted height based on canvas ratio
-    /* @tweakable Default vertical offset of the label from the portal center */
-    yOffset: 20, // Distance above portal center
-};
-
-/* @tweakable Default Portal Interaction Configuration */
-export const defaultPortalInteraction = {
-    /* @tweakable Distance from center for player to be considered 'near' (triggers preload/timers) */
-    activationDistance: 50,
-    /* @tweakable If true, player must intersect the portal's bounding box to redirect. If false, distance check is enough. */
-    collisionActivation: true,
-    /* @tweakable List of query parameters to automatically forward to the target URL */
-    queryParamsToForward: ['username', 'color', 'ref'], // Added 'ref' just in case
-    /* @tweakable Forward all other query parameters not explicitly listed */
-    forwardAllOtherParams: true,
-    /* @tweakable Delay in milliseconds before redirection occurs after activation (0 for immediate) */
-    redirectionDelay: 50, // Small delay allows logs to flush
-    /* @tweakable Delay in milliseconds after entering range before 'entry' portal redirects back using refUrl */
-    entryActivationDelay: 5000, // 5 seconds
+     /* @tweakable Height of the label plane in 3D space */
+    planeHeight: 5,
+    /* @tweakable Vertical offset of the label from the portal center */
+    yOffset: 20,
+  },
+  /* @tweakable Number of particles */
+  particleCount: 1000,
+  /* @tweakable How far particles spread out along the tube's axis */
+  particleTubeSpreadFactor: 1.5,
+  /* @tweakable How far particles spread out radially from the main ring */
+  particleRadiusSpreadFactor: 2.0,
+  /* @tweakable Material of the particles {size, vertexColors, transparent, opacity} */
+  particleMaterial: { size: 0.2, vertexColors: true, transparent: true, opacity: 0.6 },
+  /* @tweakable Base color of the particles */
+  particleColor: new THREE.Color(0x00ff00), 
+  /* @tweakable Speed multiplier for particle animation */
+  particleAnimationSpeed: 0.05,
+  /* @tweakable Frequency of particle oscillation */
+  particleOscillationFreq: 5.0,
+  /* @tweakable Amplitude (intensity) of particle oscillation */
+  particleOscillationAmplitude: 0.1,
+  /* @tweakable Speed of particle swirling around the Z axis */
+  particleSwirlSpeed: 0.001,
+  /* @tweakable Phase multiplier for particle oscillation variation */
+  particlePhaseMultiplier: 0.5,
+   /* @tweakable Color variation factor (0-1) for particles */
+  particleColorVariation: 0.2,
+  /* @tweakable Distance from center for player to be considered 'near' */
+  activationDistance: 50,
+  /* @tweakable If true, player must intersect the portal's bounding box to redirect. If false, distance check is enough. */
+  collisionActivation: true,
+   /* @tweakable Base URL to redirect to when *creating* a new exit portal (replace with user input later?) */
+  targetUrlBase: 'https://www.google.com', 
+  /* @tweakable List of query parameters to automatically forward to the target URL */
+  queryParamsToForward: ['username', 'color'], 
+  /* @tweakable Forward all other query parameters not explicitly listed */
+  forwardAllOtherParams: true,
+  /* @tweakable Delay in milliseconds before redirection occurs (0 for immediate) */
+  redirectionDelay: 0,
 };
 
 /* @tweakable Player (Plane) Configuration */
 export const playerConfig = {
-    /* @tweakable Dimensions of the player plane (base width, tip-to-tail length) */
+    /* @tweakable Dimensions of the player plane (width, length) */
     size: { width: 5, length: 8 },
-    /* @tweakable Default base color of the player object (can be overridden by URL param 'color') */
-    color: 0x0099ff, // Light blue default
+    /* @tweakable Initial position of the player (if not spawning via start portal) */
+    initialPosition: new THREE.Vector3(10, 5, 60), 
+    /* @tweakable Color of the player object */
+    color: 0x0000ff,
     /* @tweakable Rate of turning (yaw) in radians per second */
     turnSpeed: 1.5,
     /* @tweakable Acceleration when thrusting forward (units per second^2) */
@@ -113,68 +142,42 @@ export const playerConfig = {
     /* @tweakable Vertical speed (units per second) */
     verticalSpeed: 20.0,
     /* @tweakable Damping factor for velocity (0-1, higher = more damping/drag) */
-    dampingFactor: 0.05, // Low value means less damping (glides more)
+    dampingFactor: 0.05, 
      /* @tweakable Minimum Y altitude the plane can reach */
     minAltitude: 2.0,
 };
 
 /* @tweakable Scene background color */
-export const sceneBackgroundColor = 0x1a1a2a; // Darker blue/purple
-/* @tweakable Fog color (should ideally match background or blend well) */
-export const fogColor = 0x1a1a2a;
+export const sceneBackgroundColor = 0x87CEEB; 
+/* @tweakable Fog color (should match background) */
+export const fogColor = 0x87CEEB;
 /* @tweakable Fog density (higher value = fades quicker) */
-export const fogDensity = 0.006;
+export const fogDensity = 0.005;
 /* @tweakable Ambient light color */
-export const ambientLightColor = 0x606080; // More ambient light
+export const ambientLightColor = 0xaaaaaa; 
 /* @tweakable Ambient light intensity */
-export const ambientLightIntensity = 1.0; // Increased intensity
+export const ambientLightIntensity = 0.8;
 /* @tweakable Directional light color */
 export const directionalLightColor = 0xffffff;
 /* @tweakable Directional light intensity */
-export const directionalLightIntensity = 0.8; // Slightly less intense directional
+export const directionalLightIntensity = 1.0;
 /* @tweakable Directional light position */
 export const directionalLightPosition = new THREE.Vector3(50, 100, 75);
 /* @tweakable Ground plane color */
-export const groundColor = 0x333343; // Matching dark ground
+export const groundColor = 0x556B2F; 
 /* @tweakable Ground plane size (needs to be large enough for view distance) */
-export const groundSize = 5000;
+export const groundSize = 5000; 
 /* @tweakable Camera initial vertical offset from player */
-export const cameraVerticalOffset = 15;
+export const cameraVerticalOffset = 15; 
 /* @tweakable Camera initial distance behind player */
-export const cameraDistanceOffset = 30;
+export const cameraDistanceOffset = 30; 
 /* @tweakable Camera Field of View (FOV) */
-export const cameraFov = 75;
+export const cameraFov = 75; 
 /* @tweakable Camera Near clipping plane */
-export const cameraNear = 0.1;
+export const cameraNear = 0.1; 
 /* @tweakable Camera Far clipping plane (adjust based on fog) */
-export const cameraFar = 1000; // Reduced based on fog density
+export const cameraFar = 1500; 
 /* @tweakable Controls damping factor for smoother camera movement */
-export const controlsDampingFactor = 0.05;
+export const controlsDampingFactor = 0.05; 
 /* @tweakable How quickly the camera follows the player (0-1, higher is faster) */
 export const cameraFollowLerpFactor = 0.1;
-
-/* @tweakable Default 'Exit' Portal Data (used if DB is empty) */
-export const defaultExitPortalData = {
-    // Make sure position is an object {x, y, z}
-    position: { x: 0, y: 25, z: -200 }, // Raised Y position
-    // Rotation in degrees {x, y, z}
-    rotation: { x: 0, y: 0, z: 0 },
-    color: 0x00ffaa, // Cyan/Green exit color
-    label: { text: 'EXIT PORTAL' },
-    targetUrl: 'https://portal.pieter.com', // Default exit destination
-    refUrl: null, // Exit portals typically don't have a refUrl
-    // interaction settings will use defaults from defaultPortalInteraction
-};
-
-/* @tweakable Default 'Entry' Portal Data (used if DB is empty) */
-export const defaultEntryPortalData = {
-    // Use spawn constants for default position
-    position: { x: SPAWN_POINT_X, y: SPAWN_POINT_Y, z: SPAWN_POINT_Z },
-    // Rotation in degrees {x, y, z}
-    rotation: { x: 0, y: 0, z: 0 },
-    color: 0xffaa00, // Orange entry color
-    label: { text: 'ENTRY PORTAL' },
-    targetUrl: null, // No target means it's an entry point
-    refUrl: 'portal--api.on.websim.ai', // Default reference back URL
-    // interaction settings will use defaults from defaultPortalInteraction
-};

@@ -2,9 +2,9 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Infinite Plane Portal</title>
+    <title>Persistent Portal Network</title>
     <style>
-        body { margin: 0; overflow: hidden; background-color: #000; color: #fff; }
+        body { margin: 0; overflow: hidden; background-color: #000; }
         canvas { display: block; }
         #instructions {
             position: absolute;
@@ -18,7 +18,6 @@
             border-radius: 5px;
             z-index: 10;
             max-width: 300px;
-            pointer-events: none; /* Allow clicks through */
         }
     </style>
 </head>
@@ -30,11 +29,9 @@
         A/D: Turn Left/Right<br>
         Space: Ascend<br>
         Shift: Descend<br>
-        Mouse Drag: Look Around (Orbit Camera)
+        Mouse: Look Around (Orbit Camera)<br>
+        <b>Objective:</b> Fly through green portals to travel. New portals may appear!
     </div>
-    <!-- Include Websim Socket library FIRST -->
-    <script src="https://websim.ai/websim.js"></script>
-    <!-- Import Map for JS Modules -->
     <script type="importmap">
         {
             "imports": {
@@ -42,11 +39,10 @@
                 "three/addons/": "https://unpkg.com/three@0.161.0/examples/jsm/",
                 "./player-controls.js": "./player-controls.js",
                 "./config.js": "./config.js",
-                "./portal-manager.js": "./portal-manager.js"
+                "./portal-utils.js": "./portal-utils.js"
             }
         }
     </script>
-    <!-- Main Application Script -->
     <script type="module" src="main.js"></script>
 <script defer src="https://static.cloudflareinsights.com/beacon.min.js/v8c78df7c7c0f484497ecbca7046644da1771523124516" integrity="sha512-8DS7rgIrAmghBFwoOTujcf6D9rXvH8xm8JQ1Ja01h9QX8EzXldiszufYa4IFfKdLUKTTrnSFXLDkUEOTrZQ8Qg==" data-cf-beacon='{"version":"2024.11.0","token":"4c6229722a6346bc8eb5cb0e5eae5d41","server_timing":{"name":{"cfCacheStatus":true,"cfEdge":true,"cfExtPri":true,"cfL4":true,"cfOrigin":true,"cfSpeedBrain":true},"location_startswith":null}}' crossorigin="anonymous"></script>
 </body>
