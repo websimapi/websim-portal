@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { initPlayer, updatePlayer } from './player-controls.js'; 
+import { initPlayer } from './player-controls.js';
 import {
     startPortalConfig,
     exitPortalConfig,
@@ -9,7 +9,8 @@ import {
     sceneBackgroundColor, ambientLightColor, ambientLightIntensity,
     directionalLightColor, directionalLightIntensity, directionalLightPosition,
     groundColor, groundSize,
-    cameraVerticalOffset, cameraDistanceOffset, cameraFov, cameraNear, cameraFar
+    cameraVerticalOffset, cameraDistanceOffset, cameraFov, cameraNear, cameraFar,
+    controlsDampingFactor // Import new config value
 } from './config.js';
 
 let scene, camera, renderer, player, clock, controls;
@@ -18,8 +19,6 @@ let exitPortalGroup, exitPortalBox, exitPortalParticles;
 let startPortalActivationTimer = null;
 let preloadFrame = null;
 let isNearExitPortal = false; 
-
-// Function to update player controls
 let updatePlayerMovement;
 
 function init() {
@@ -47,7 +46,6 @@ function init() {
     ground.position.y = 0;
     scene.add(ground);
 
-    // --- Player Initialization ---
     const urlParams = new URLSearchParams(window.location.search);
     startPortalConfig.enabled = urlParams.has('portal');
     let initialPlayerPosition;
@@ -63,12 +61,10 @@ function init() {
         initialPlayerPosition = new THREE.Vector3(playerConfig.initialPosition.x, playerConfig.size.height / 2, playerConfig.initialPosition.z);
     }
 
-    // Use the new player controls module to initialize the player
     const playerControlData = initPlayer(scene, playerConfig, initialPlayerPosition);
     player = playerControlData.player;
     updatePlayerMovement = playerControlData.updatePlayerMovement; 
 
-    // --- Portal Initialization ---
     if (startPortalConfig.enabled) {
         startPortalGroup = createPortal(startPortalConfig);
         const minYStart = startPortalConfig.torusGeometry.radius + startPortalConfig.torusGeometry.tube;
@@ -90,7 +86,6 @@ function init() {
     console.log("Exit Portal created at:", exitPortalGroup.position);
     exitPortalBox = new THREE.Box3();
 
-    // --- Camera and Controls ---
     camera.position.set(player.position.x, player.position.y + cameraVerticalOffset, player.position.z + cameraDistanceOffset);
     camera.lookAt(player.position);
 
@@ -98,7 +93,7 @@ function init() {
     controls.target.copy(player.position); 
     controls.enablePan = false; 
     controls.enableDamping = true; 
-    controls.dampingFactor = 0.05; 
+    controls.dampingFactor = controlsDampingFactor; 
     controls.update();
 
     window.addEventListener('resize', onWindowResize, false);
@@ -330,16 +325,14 @@ function buildNextPageUrl(baseUrl) {
     const currentParams = new URLSearchParams(window.location.search);
     const newParams = new URLSearchParams();
 
-    newParams.append('portal', 'true');
+    newParams.append('portal', 'true'); 
 
     const selfUsername = currentParams.get('username') || 'Guest';
     const playerColorString = '#' + playerConfig.color.toString(16).padStart(6, '0');
     const playerColor = currentParams.get('color') || playerColorString;
-    const currentSpeed = playerConfig.speed; 
 
     newParams.append('username', selfUsername);
     newParams.append('color', playerColor);
-    newParams.append('speed', currentSpeed.toString());
 
     for (const key of exitPortalConfig.queryParamsToForward) {
         if (currentParams.has(key) && !newParams.has(key)) { 
@@ -349,7 +342,7 @@ function buildNextPageUrl(baseUrl) {
 
     if (exitPortalConfig.forwardAllOtherParams) {
         for (const [key, value] of currentParams) {
-            if (!newParams.has(key) && key !== 'portal') {
+            if (!newParams.has(key) && key !== 'portal' && key !== 'ref' ) {
                 newParams.append(key, value);
             }
         }

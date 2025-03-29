@@ -10,6 +10,7 @@ export function initPlayer(scene, config, initialPosition) {
     playerConfigRef = config; // Store config
 
     const playerGeometry = new THREE.BoxGeometry(config.size.width, config.size.height, config.size.depth);
+    /* @tweakable Player mesh material color */
     const playerMaterial = new THREE.MeshPhongMaterial({ color: config.color });
     playerMesh = new THREE.Mesh(playerGeometry, playerMaterial);
     playerMesh.position.copy(initialPosition);
@@ -34,7 +35,9 @@ export function initPlayer(scene, config, initialPosition) {
 function updatePlayerMovement(delta, elapsedTime, camera) {
     if (!playerMesh || !playerConfigRef) return;
 
+    /* @tweakable Player horizontal movement speed (units per second) */
     const moveSpeed = playerConfigRef.horizontalSpeed * delta;
+    /* @tweakable Player vertical movement (fly) speed (units per second) */
     const flySpeed = playerConfigRef.verticalSpeed * delta;
     const moveDirection = new THREE.Vector3();
 
@@ -80,9 +83,11 @@ function updatePlayerMovement(delta, elapsedTime, camera) {
         yPosition += verticalMovement;
     } else {
         // Apply bobbing only when not actively flying up/down
+        /* @tweakable Enable player bobbing animation */
         if (playerConfigRef.enableBobbing) {
              // Calculate bobbing offset based on a base height
             const baseHeight = playerConfigRef.size.height / 2;
+            /* @tweakable Amplitude of the player bobbing animation */
             const bobOffset = Math.sin(elapsedTime * playerConfigRef.bobbingSpeed) * playerConfigRef.bobbingAmplitude;
             yPosition = baseHeight + bobOffset; // Set y based on bobbing
         } else {
@@ -92,6 +97,7 @@ function updatePlayerMovement(delta, elapsedTime, camera) {
     }
 
      // Prevent player from going below ground (adjust if ground is not at y=0)
+     /* @tweakable Minimum Y position the player can reach (usually half height) */
      const minY = playerConfigRef.size.height / 2;
      playerMesh.position.y = Math.max(yPosition, minY);
 }

@@ -169,3 +169,5 @@ export const cameraFov = 75;
 export const cameraNear = 0.1;
 /* @tweakable Camera Far clipping plane */
 export const cameraFar = 2000;
+/* @tweakable Controls damping factor for smoother camera movement */
+export const controlsDampingFactor = 0.05;
