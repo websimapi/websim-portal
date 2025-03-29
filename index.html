@@ -2,35 +2,43 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Portal Example</title>
+    <title>Infinite Plane Portal</title>
     <style>
         body { margin: 0; overflow: hidden; background-color: #000; }
         canvas { display: block; }
         /* Add some basic instructions */
         #instructions {
             position: absolute;
-            top: 10px;
+            bottom: 10px;
             left: 10px;
             color: white;
             font-family: sans-serif;
             font-size: 14px;
-            background-color: rgba(0, 0, 0, 0.5);
-            padding: 5px 10px;
+            background-color: rgba(0, 0, 0, 0.6);
+            padding: 8px 12px;
             border-radius: 5px;
-            z-index: 10; /* Ensure it's above the canvas */
+            z-index: 10;
+            max-width: 300px;
         }
     </style>
 </head>
 <body>
     <div id="instructions">
-        Use WASD to move, Space to fly up, Shift to fly down. Use mouse to look around (orbit).
+        <b>Controls:</b><br>
+        W: Accelerate Forward<br>
+        S: Brake / Decelerate<br>
+        A/D: Turn Left/Right<br>
+        Space: Ascend<br>
+        Shift: Descend<br>
+        Mouse: Look Around (Orbit Camera)
     </div>
     <script type="importmap">
         {
             "imports": {
                 "three": "https://unpkg.com/three@0.161.0/build/three.module.js",
                 "three/addons/": "https://unpkg.com/three@0.161.0/examples/jsm/",
-                "./player-controls.js": "./player-controls.js"
+                "./player-controls.js": "./player-controls.js",
+                "./config.js": "./config.js"
             }
         }
     </script>
