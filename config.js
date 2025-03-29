@@ -9,6 +9,8 @@ export const DEFAULT_SPAWN_Y = 10;
 export const DEFAULT_SPAWN_Z = 50; // Start further away if no portal
 /* @tweakable Offset in front of the start portal where the player spawns */
 export const SPAWN_OFFSET_Z = 25; // Distance in front of portal center
+/* @tweakable Offset vertically when spawning relative to start portal */
+export const SPAWN_OFFSET_Y = 2; // Spawn slightly above portal center Y
 
 /* @tweakable Player (Plane) Configuration */
 export const playerConfig = {
@@ -18,6 +20,10 @@ export const playerConfig = {
     initialPosition: new THREE.Vector3(DEFAULT_SPAWN_X, DEFAULT_SPAWN_Y, DEFAULT_SPAWN_Z), // Use default constants
     /* @tweakable Color of the player object */
     color: 0x0000ff, // Blue default
+    /* @tweakable Shininess of the player material (Phong) */
+    shininess: 30,
+    /* @tweakable Specular color of the player material */
+    specularColor: 0x111111,
     /* @tweakable Rate of turning (yaw) in radians per second */
     turnSpeed: 1.5,
     /* @tweakable Acceleration when thrusting forward (units per second^2) */
@@ -28,8 +34,8 @@ export const playerConfig = {
     maxSpeed: 100.0,
     /* @tweakable Vertical speed (units per second) */
     verticalSpeed: 20.0,
-    /* @tweakable Damping factor for velocity (0-1, higher = more damping/drag) */
-    dampingFactor: 0.05, // Low value means less damping (glides more)
+    /* @tweakable Damping factor for velocity (0-1, higher = more damping/drag, applied per second) */
+    dampingFactor: 0.05, // e.g., 0.05 means speed reduces to 95% per second when not accelerating
      /* @tweakable Minimum Y altitude the plane can reach */
     minAltitude: 2.0,
 };
@@ -64,7 +70,11 @@ export const cameraFov = 75;
 export const cameraNear = 0.1;
 /* @tweakable Camera Far clipping plane (adjust based on fog) */
 export const cameraFar = 1500; // Can be reduced due to fog
-/* @tweakable Controls damping factor for smoother camera movement */
+/* @tweakable Controls damping factor for smoother camera movement (OrbitControls) */
 export const controlsDampingFactor = 0.05;
-/* @tweakable How quickly the camera follows the player (0-1, higher is faster) */
+/* @tweakable How quickly the camera follows the player (0-1, higher is faster lerp) */
 export const cameraFollowLerpFactor = 0.1;
+/* @tweakable Maximum vertical angle for OrbitControls (radians) */
+export const controlsMaxPolarAngle = Math.PI * 0.55; // Prevent looking straight down or flipping under
+/* @tweakable Minimum vertical angle for OrbitControls (radians) */
+export const controlsMinPolarAngle = Math.PI * 0.1; // Prevent looking straight up too much

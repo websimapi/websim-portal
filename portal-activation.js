@@ -1,13 +1,14 @@
 import * as THREE from 'three';
 
 let startPortalActivationTimer = null;
-let isNearExitPortalMap = new Map(); // Track proximity per portal ID
+let activeStartPortalId = null; // Track which start portal timer is for
+let isNearExitPortalMap = new Map(); // Track proximity per exit portal ID
 let preloadFrame = null;
 
 /**
  * Builds the URL for the next page, forwarding parameters as configured.
  * @param {object} portalConfig - The configuration of the target portal.
- * @param {string} targetUrlBase - The base URL to redirect to.
+ * @param {string} targetUrlBase - The base URL to redirect to (can be targetUrlBase or refUrl).
  * @param {object} playerConfig - Current player config (for default color).
  * @returns {string} The fully constructed URL with parameters.
  */
@@ -19,11 +20,13 @@ function buildNextPageUrl(portalConfig, targetUrlBase, playerConfig) {
     newParams.append('portal', 'true');
 
     // Add 'ref' pointing back to the current world for the start portal on the other side
-    const currentUrl = window.location.origin + window.location.pathname; // Basic URL without params
-    newParams.append('ref', currentUrl);
+    // Use window.location.origin + window.location.pathname for a clean base URL
+    const currentBaseUrl = window.location.origin + window.location.pathname;
+    newParams.append('ref', currentBaseUrl);
 
     // Get username and color from current URL or defaults
-    const selfUsername = currentParams.get('username') || 'Pilot'; // Default username
+    const selfUsername = currentParams.get('username') || 'Pilot' + Math.floor(Math.random() * 1000); // Default username + random num
+    // Convert playerConfig color (decimal) to hex string for URL
     const defaultColorString = '#' + (playerConfig?.color || 0xffffff).toString(16).padStart(6, '0');
     const playerColor = currentParams.get('color') || defaultColorString;
 
@@ -31,7 +34,7 @@ function buildNextPageUrl(portalConfig, targetUrlBase, playerConfig) {
     newParams.append('color', playerColor);
 
     // Forward specific parameters from the portal's config
-    if (portalConfig.queryParamsToForward) {
+    if (portalConfig.queryParamsToForward && Array.isArray(portalConfig.queryParamsToForward)) {
         for (const key of portalConfig.queryParamsToForward) {
             if (currentParams.has(key) && !newParams.has(key)) { // Avoid duplicates
                 newParams.append(key, currentParams.get(key));
@@ -42,8 +45,9 @@ function buildNextPageUrl(portalConfig, targetUrlBase, playerConfig) {
     // Forward all other parameters if configured
     if (portalConfig.forwardAllOtherParams) {
         for (const [key, value] of currentParams) {
-            // Don't forward keys already handled or internal keys
-            if (!newParams.has(key) && key !== 'portal' && key !== 'ref') {
+            // Don't forward keys already handled or internal keys like 'portal', 'ref'
+            const handledKeys = ['portal', 'ref', 'username', 'color', ...(portalConfig.queryParamsToForward || [])];
+            if (!handledKeys.includes(key)) {
                 newParams.append(key, value);
             }
         }
@@ -51,26 +55,32 @@ function buildNextPageUrl(portalConfig, targetUrlBase, playerConfig) {
 
     const paramString = newParams.toString();
     let finalUrl = targetUrlBase;
-    // Ensure base URL doesn't end with '/' if params exist
-    if (finalUrl.endsWith('/') && paramString) {
-        finalUrl = finalUrl.slice(0, -1);
+
+    // Ensure targetUrlBase has a protocol
+    if (!finalUrl.startsWith('http://') && !finalUrl.startsWith('https://')) {
+        finalUrl = 'https://' + finalUrl; // Default to https
     }
+
+    // Append params, handling existing query strings in targetUrlBase if any
     const separator = finalUrl.includes('?') ? '&' : '?';
     return finalUrl + (paramString ? separator + paramString : '');
 }
-
 
 /**
  * Preloads the target URL in a hidden iframe.
  * @param {string} url - The URL to preload.
  */
 function preloadUrl(url) {
-     if (!preloadFrame && !document.getElementById('preloadFrame')) {
+    // Only preload if not already preloading this exact URL
+    if (preloadFrame && preloadFrame.src === url) {
+        // console.log("Already preloading:", url);
+        return;
+    }
+    if (!preloadFrame && !document.getElementById('preloadFrame')) {
         console.log("Preloading URL:", url);
         try {
             const iframe = document.createElement('iframe');
             iframe.id = 'preloadFrame';
-            // Basic styling to hide it effectively
             iframe.style.position = 'absolute';
             iframe.style.width = '1px';
             iframe.style.height = '1px';
@@ -79,19 +89,19 @@ function preloadUrl(url) {
             iframe.style.left = '-10px'; // Position off-screen
             iframe.style.top = '-10px';
             iframe.setAttribute('aria-hidden', 'true'); // Accessibility hint
+            iframe.sandbox = "allow-scripts allow-same-origin"; // Restrict iframe capabilities slightly
 
             iframe.src = url;
-            iframe.onerror = () => {
-                console.error("Failed to preload URL (iframe error):", url);
-                 if(iframe.parentNode) { // Check if it's still in the DOM
-                    iframe.remove(); 
-                 }
+            iframe.onerror = (error) => {
+                console.error("Failed to preload URL (iframe error):", url, error);
+                if (iframe.parentNode) {
+                    iframe.remove();
+                }
                 preloadFrame = null; // Allow retrying later if needed
             };
             iframe.onload = () => {
                 console.log("Preload iframe loaded for:", url);
-                // Optional: Keep the frame loaded for faster transition,
-                // or remove it after load if just warming up the connection matters.
+                // Keep the frame loaded
             };
 
             document.body.appendChild(iframe);
@@ -101,9 +111,17 @@ function preloadUrl(url) {
             preloadFrame = null;
         }
     } else if (preloadFrame && preloadFrame.src !== url) {
-         // If already preloading something else, update the src
-         console.log("Updating preload URL to:", url);
-         preloadFrame.src = url;
+        // If already preloading something else, update the src
+        console.log("Updating preload URL to:", url);
+        try {
+            preloadFrame.src = url; // Attempt to update source
+        } catch (e) {
+            console.error("Error updating preload frame src:", e);
+            // If updating fails (e.g., cross-origin issues after initial load), remove and recreate
+            if (preloadFrame.parentNode) preloadFrame.remove();
+            preloadFrame = null;
+            preloadUrl(url); // Try creating a new one
+        }
     }
 }
 
@@ -113,124 +131,128 @@ function preloadUrl(url) {
  * @param {number} delay - Delay in milliseconds before redirecting.
  */
 function redirect(url, delay = 0) {
-    console.log(`Redirecting to: ${url} with delay: ${delay}ms`);
+    console.log(`Initiating redirect to: ${url} with delay: ${delay}ms`);
 
-    // Clear any pending start portal timer
+    // Clear any pending start portal timer immediately
     if (startPortalActivationTimer !== null) {
         clearTimeout(startPortalActivationTimer);
         startPortalActivationTimer = null;
-        console.log("Cleared start portal timer due to redirection.");
+        activeStartPortalId = null;
+        console.log("Cleared start portal timer due to redirection trigger.");
     }
-    // Remove preload iframe immediately before redirecting
+    // Remove preload iframe just before potential redirect
     if (preloadFrame) {
         preloadFrame.remove();
         preloadFrame = null;
-         console.log("Removed preload frame.");
+        console.log("Removed preload frame before redirect.");
     }
+
+    // Prevent further activation checks after initiating redirect
+    isNearExitPortalMap.clear(); // Clear proximity tracking for all exit portals
 
     if (delay > 0) {
         setTimeout(() => {
+            console.log(`Executing delayed redirect NOW to: ${url}`);
             window.location.href = url;
         }, delay);
     } else {
+        console.log(`Executing immediate redirect NOW to: ${url}`);
         window.location.href = url;
     }
-     // Prevent further activation checks after initiating redirect
-     isNearExitPortalMap.clear();
 }
 
 /**
- * Checks player proximity and collision with portals, handling activation logic.
+ * Checks player proximity to portals, handling activation logic.
  * @param {THREE.Mesh} player - The player mesh.
  * @param {Array<THREE.Group>} portalObjects - Array of active portal THREE.Group objects in the scene.
- * @param {boolean} isStartPortalActive - Flag indicating if the initial start portal ('?portal' param) is enabled.
+ * @param {boolean} isStartPortalActiveSession - Flag indicating if the current session was initiated via a portal link ('?portal=true').
  * @param {object} playerConfig - Player configuration object.
  */
-export function checkPortalActivation(player, portalObjects, isStartPortalActive, playerConfig) {
-    if (!player) return;
+export function checkPortalActivation(player, portalObjects, isStartPortalActiveSession, playerConfig) {
+    if (!player || portalObjects.length === 0) return;
 
-    player.updateMatrixWorld(); // Ensure player matrix is up-to-date
-    const playerBox = new THREE.Box3().setFromObject(player); // Get player bounding box
-    const playerCenter = player.position.clone();
-
-    let activeStartPortalConfig = null; // Config of the start portal the player might activate
+    const playerPosition = player.position.clone();
+    let foundNearbyStartPortal = false; // Track if we are near *any* valid start portal this frame
 
     portalObjects.forEach(portalGroup => {
         if (!portalGroup.userData || !portalGroup.userData.config) return; // Skip if no config attached
 
         const portalConfig = portalGroup.userData.config;
         const portalId = portalConfig.id;
-        const isStart = !portalConfig.targetUrlBase; // It's a start portal if no targetUrlBase
+        const isStartPortalType = !portalConfig.targetUrlBase; // Portal type defined by lack of targetUrlBase
 
-        portalGroup.updateMatrixWorld(true); // Ensure portal matrix is up-to-date
-        const portalCenter = portalGroup.position.clone();
-        const distance = playerCenter.distanceTo(portalCenter);
+        // Get world position of the portal center
+        const portalPosition = new THREE.Vector3();
+        portalGroup.getWorldPosition(portalPosition);
 
-        if (distance < portalConfig.activationDistance) {
-            // --- Handle Start Portals ---
-            if (isStart && isStartPortalActive && portalConfig.refUrl) {
-                // Only activate the designated start portal for the current session
-                // This logic assumes only one start portal is 'active' per session based on the '?portal' param
-                 activeStartPortalConfig = portalConfig; // Mark this as the potentially activating start portal
+        const distance = playerPosition.distanceTo(portalPosition);
+        /* @tweakable Distance threshold for triggering portal proximity effects/activation */
+        const activationDistance = portalConfig.activationDistance;
+
+        // --- Handle Start Portals ---
+        // Activate only if this session started via a portal link AND this portal is a start type AND has a refUrl
+        if (isStartPortalActiveSession && isStartPortalType && portalConfig.refUrl) {
+            if (distance < activationDistance) {
+                foundNearbyStartPortal = true; // Player is near a valid start portal
+                activeStartPortalId = portalId; // Remember which one we are near
+
                 if (startPortalActivationTimer === null) {
                     console.log(`Near active start portal (${portalId}), starting activation timer (${portalConfig.activationDelay}ms)...`);
+                    /* @tweakable Delay in ms before activating START portal after proximity */
+                    const activationDelay = portalConfig.activationDelay;
                     startPortalActivationTimer = setTimeout(() => {
                         console.log(`Activating start portal (${portalId}). Redirecting to ref: ${portalConfig.refUrl}`);
-                        let url = portalConfig.refUrl;
-                         if (!url.startsWith('http://') && !url.startsWith('https://')) {
-                            url = 'https://' + url; // Ensure protocol
-                         }
-                        // Build URL, but the target is the refUrl, and we add *our* current query params
-                        const finalUrl = buildNextPageUrl(portalConfig, url, playerConfig); // Reuse build logic, target is refUrl
+                        const finalUrl = buildNextPageUrl(portalConfig, portalConfig.refUrl, playerConfig); // Build URL using refUrl as base
                         redirect(finalUrl, 0); // Redirect immediately after timer
-                        startPortalActivationTimer = null; // Reset timer state
-                    }, portalConfig.activationDelay);
+                        // Timer state is cleared within redirect()
+                    }, activationDelay);
                 }
             }
-            // --- Handle Exit Portals ---
-            else if (!isStart && portalConfig.targetUrlBase) {
-                const isNear = isNearExitPortalMap.get(portalId);
-                const targetUrl = buildNextPageUrl(portalConfig, portalConfig.targetUrlBase, playerConfig);
+            // Note: We handle the case where the player moves away *after* checking all portals
+        }
+        // --- Handle Exit Portals ---
+        else if (!isStartPortalType && portalConfig.targetUrlBase) {
+            /* @tweakable Distance threshold for preloading exit portals */
+            const preloadDistance = activationDistance * 1.5; // Preload a bit further out
+            const isCurrentlyNear = isNearExitPortalMap.get(portalId);
 
-                if (!isNear) {
+            if (distance < preloadDistance) {
+                const targetUrl = buildNextPageUrl(portalConfig, portalConfig.targetUrlBase, playerConfig);
+                if (!isCurrentlyNear) {
                     isNearExitPortalMap.set(portalId, true);
                     console.log(`Near exit portal (${portalId}), preloading: ${targetUrl}`);
                     preloadUrl(targetUrl); // Preload when getting close
                 }
 
-                // Check for collision activation if required
-                const shouldActivate = !portalConfig.collisionActivation || playerBox.intersectsBox(new THREE.Box3().setFromObject(portalGroup));
-
-                if (shouldActivate) {
-                    console.log(`Activating exit portal (${portalId}).`);
-                    redirect(targetUrl, portalConfig.redirectionDelay);
+                // Check for activation distance
+                if (distance < activationDistance) {
+                    /* @tweakable Delay in ms before redirecting via EXIT portal after activation */
+                    const redirectionDelay = portalConfig.redirectionDelay;
+                    console.log(`Activating exit portal (${portalId}). Redirecting in ${redirectionDelay}ms...`);
+                    redirect(targetUrl, redirectionDelay); // Redirect initiated, function handles state cleanup
+                    return; // Exit loop early as we are redirecting
                 }
-            }
-        } else {
-            // Player moved away from this portal
-             if (isStart && isStartPortalActive && startPortalActivationTimer !== null && activeStartPortalConfig?.id === portalId) {
-                 // If the player moves away from the *specific* start portal that triggered the timer
-                console.log(`Moved away from active start portal (${portalId}), cancelling timer.`);
-                clearTimeout(startPortalActivationTimer);
-                startPortalActivationTimer = null;
-                activeStartPortalConfig = null; // Clear the active config
-            } else if (!isStart) {
-                 const wasNear = isNearExitPortalMap.get(portalId);
-                 if (wasNear) {
-                     console.log(`Moved away from exit portal (${portalId}).`);
-                     isNearExitPortalMap.delete(portalId);
-                     // Optional: Remove preload frame if no other portals are being preloaded
-                     // This check might be complex if multiple portals are nearby.
-                     // For simplicity, we'll let the redirect function handle frame removal.
-                 }
+            } else {
+                // Player moved away from preload distance
+                if (isCurrentlyNear) {
+                    console.log(`Moved away from exit portal (${portalId}).`);
+                    isNearExitPortalMap.delete(portalId);
+                    // Optional: Could cancel preload here if needed, but might interfere with other nearby portals.
+                    // Preload frame removal is handled globally by redirect().
+                }
             }
         }
     });
 
-     // If player moved away from *all* start portals (or the active one), ensure timer is cleared
-     if (isStartPortalActive && startPortalActivationTimer !== null && activeStartPortalConfig === null) {
-         console.log("Player moved away from all potential start portals, cancelling timer.");
-         clearTimeout(startPortalActivationTimer);
-         startPortalActivationTimer = null;
-     }
+    // --- Start Portal Timer Cancellation ---
+    // If this session requires start portal activation, but we are no longer near the *specific* start portal
+    // that triggered the timer (or any valid start portal), cancel the timer.
+    if (isStartPortalActiveSession && startPortalActivationTimer !== null) {
+        if (!foundNearbyStartPortal || (activeStartPortalId && !portalObjects.some(p => p.userData?.portalId === activeStartPortalId))) {
+            console.log(`Moved away from active start portal (${activeStartPortalId || 'unknown'}), cancelling timer.`);
+            clearTimeout(startPortalActivationTimer);
+            startPortalActivationTimer = null;
+            activeStartPortalId = null;
+        }
+    }
 }

@@ -5,6 +5,7 @@ let playerMesh;
 let playerConfigRef; // Store reference to config for access in update loop
 let currentForwardSpeed = 0;
 const velocity = new THREE.Vector3(); // Keep track of player velocity for smoother movement/damping
+const dampingFactor = new THREE.Vector3(1, 1, 1); // Damping applied per frame
 
 // --- Initialization ---
 
@@ -23,14 +24,23 @@ export function initPlayer(scene, config, initialPosition) {
     planeShape.lineTo(0, -planeLength / 2); // Close the shape
 
     const playerGeometry = new THREE.ShapeGeometry(planeShape);
-    playerGeometry.rotateX(Math.PI / 2); // Rotate to lie flat on XZ plane
+    // Rotate geometry so the shape points down -Z locally (forward) when Mesh rotation is 0,0,0
+    playerGeometry.rotateX(Math.PI / 2);
 
     /* @tweakable Player mesh material color */
-    const playerMaterial = new THREE.MeshPhongMaterial({ color: config.color, side: THREE.DoubleSide });
+    const playerMaterial = new THREE.MeshPhongMaterial({
+        color: config.color,
+        side: THREE.DoubleSide,
+        /* @tweakable Shininess of the player material */
+        shininess: config.shininess,
+        /* @tweakable Specular color of the player material */
+        specular: config.specularColor,
+     });
     playerMesh = new THREE.Mesh(playerGeometry, playerMaterial);
     playerMesh.position.copy(initialPosition);
-    // Point the plane forward initially (along negative Z)
-    playerMesh.rotation.y = Math.PI;
+    // Initial rotation might depend on whether spawning at default or portal
+    // We'll set it explicitly in main.js after determining spawn point
+    // playerMesh.rotation.y = Math.PI; // Point the plane forward initially (along negative Z)
     scene.add(playerMesh);
 
     // Initialize Keyboard Listeners
@@ -40,6 +50,13 @@ export function initPlayer(scene, config, initialPosition) {
     window.addEventListener('keyup', (event) => {
         keyboardState[event.code] = false;
     });
+
+    // Calculate damping factor based on config (applied per second, needs adjustment for delta)
+    // We will apply damping = (1 - dampingFactor) ^ delta
+    // Storing the base factor for clarity might be better:
+    /* @tweakable Damping factor for velocity (0-1, lower is less damping, more glide) */
+    playerConfigRef.dampingBase = 1.0 - config.dampingFactor; // e.g., 0.95 means 5% reduction per second
+
 
     return {
         player: playerMesh,
@@ -53,78 +70,91 @@ function updatePlayerMovement(delta, elapsedTime, camera) {
     if (!playerMesh || !playerConfigRef) return;
 
     /* @tweakable Rate of turning (yaw) in radians per second */
-    const turnSpeed = playerConfigRef.turnSpeed * delta;
+    const turnSpeed = playerConfigRef.turnSpeed; // Radians per second
     /* @tweakable Acceleration when thrusting forward (units per second^2) */
-    const forwardAcceleration = playerConfigRef.forwardAcceleration * delta;
+    const forwardAcceleration = playerConfigRef.forwardAcceleration; // Units per second^2
     /* @tweakable Deceleration/Braking force (units per second^2) */
-    const brakingDeceleration = playerConfigRef.brakingDeceleration * delta;
+    const brakingDeceleration = playerConfigRef.brakingDeceleration; // Units per second^2
     /* @tweakable Vertical speed (units per second) */
-    const verticalSpeed = playerConfigRef.verticalSpeed * delta;
+    const verticalSpeed = playerConfigRef.verticalSpeed; // Units per second
     /* @tweakable Maximum forward speed (units per second) */
     const maxSpeed = playerConfigRef.maxSpeed;
-    /* @tweakable Damping factor for velocity (0-1, lower is more damping) */
-    const damping = 1.0 - playerConfigRef.dampingFactor; // Adjust damping factor to be intuitive (higher = more damping)
+    /* @tweakable Minimum forward speed (can be 0) */
+    const minSpeed = 0; // Assuming no automatic reverse for now
 
 
     // --- Rotation (Yaw) ---
-    if (keyboardState['KeyA']) {
-        playerMesh.rotation.y += turnSpeed;
+    if (keyboardState['KeyA'] || keyboardState['ArrowLeft']) { // Add arrow keys
+        playerMesh.rotation.y += turnSpeed * delta;
     }
-    if (keyboardState['KeyD']) {
-        playerMesh.rotation.y -= turnSpeed;
+    if (keyboardState['KeyD'] || keyboardState['ArrowRight']) { // Add arrow keys
+        playerMesh.rotation.y -= turnSpeed * delta;
     }
 
     // --- Forward/Backward Acceleration ---
-    const forwardDirection = new THREE.Vector3(0, 0, -1); // Local forward direction
-    forwardDirection.applyQuaternion(playerMesh.quaternion); // Rotate to world space
-
-    if (keyboardState['KeyW']) {
-        // Accelerate forward, clamping to max speed
-        currentForwardSpeed += forwardAcceleration;
-        currentForwardSpeed = Math.min(currentForwardSpeed, maxSpeed);
-    } else if (keyboardState['KeyS']) {
-        // Apply brakes/reverse thrust (simple deceleration for now)
-        currentForwardSpeed -= brakingDeceleration;
-        currentForwardSpeed = Math.max(currentForwardSpeed, 0); // Don't go backwards for now
-    } else {
-         // If no thrust/brake, gradually slow down due to damping/drag
-         // This is handled by the velocity damping below
+    let accelerationInput = 0;
+    if (keyboardState['KeyW'] || keyboardState['ArrowUp']) { // Add arrow keys
+        accelerationInput = 1.0;
+    } else if (keyboardState['KeyS'] || keyboardState['ArrowDown']) { // Add arrow keys
+        accelerationInput = -1.0; // Represents braking/deceleration input
     }
 
-    // Update velocity based on current speed and direction
-    velocity.copy(forwardDirection).multiplyScalar(currentForwardSpeed);
+    // Calculate acceleration based on input
+    let currentAcceleration = 0;
+    if (accelerationInput > 0) {
+        currentAcceleration = forwardAcceleration;
+    } else if (accelerationInput < 0) {
+        // Apply braking only if moving forward
+        if (currentForwardSpeed > 0.1) { // Add small threshold
+             currentAcceleration = -brakingDeceleration;
+        } else {
+             currentForwardSpeed = 0; // Stop completely if braking at near-zero speed
+        }
+    }
+
+    // Update forward speed based on acceleration
+    currentForwardSpeed += currentAcceleration * delta;
+
+    // Apply damping if no acceleration input is active
+    // We calculate per-frame damping factor
+    const frameDamping = Math.pow(playerConfigRef.dampingBase, delta);
+    if (accelerationInput === 0 && currentForwardSpeed > 0) {
+         currentForwardSpeed *= frameDamping;
+    }
+    // Clamp speed
+    currentForwardSpeed = Math.max(minSpeed, Math.min(currentForwardSpeed, maxSpeed));
+
+
+    // --- Calculate Velocity vector ---
+    const forwardDirection = new THREE.Vector3(0, 0, -1); // Local forward direction
+    forwardDirection.applyQuaternion(playerMesh.quaternion); // Rotate to world space
+    velocity.copy(forwardDirection).multiplyScalar(currentForwardSpeed); // Set velocity based on speed
 
 
     // --- Vertical Movement ---
-    let verticalMovement = 0;
+    let verticalInput = 0;
     if (keyboardState['Space']) {
-        verticalMovement += verticalSpeed;
+        verticalInput = 1.0;
     }
     if (keyboardState['ShiftLeft'] || keyboardState['ShiftRight']) {
-        verticalMovement -= verticalSpeed;
+        verticalInput = -1.0;
     }
-    // Apply vertical movement directly for now, could be integrated into velocity later
-    playerMesh.position.y += verticalMovement;
+    // Apply vertical movement directly to position for now (could integrate into velocity)
+    const verticalChange = verticalInput * verticalSpeed * delta;
+    playerMesh.position.y += verticalChange;
 
 
-    // --- Apply Velocity & Damping ---
-     // Apply damping to the horizontal velocity component
-    velocity.x *= damping;
-    velocity.z *= damping;
-    // Also damp the current forward speed if player is not accelerating
-    if (!keyboardState['KeyW']) {
-       currentForwardSpeed *= damping;
-    }
-
-
-    // Update position based on velocity
+    // --- Apply Velocity to Position ---
     playerMesh.position.addScaledVector(velocity, delta);
 
 
-    // --- Prevent going below a minimum altitude ---
+    // --- Prevent going below minimum altitude ---
     /* @tweakable Minimum Y altitude the plane can reach */
     const minY = playerConfigRef.minAltitude;
     playerMesh.position.y = Math.max(playerMesh.position.y, minY);
 
-    // Make camera potentially look slightly ahead based on speed? (Optional for later)
+    // --- (Optional) Apply damping to velocity vector directly (alternative approach) ---
+    // velocity.multiplyScalar(frameDamping); // Apply damping to all components
+    // playerMesh.position.addScaledVector(velocity, delta);
+
 }

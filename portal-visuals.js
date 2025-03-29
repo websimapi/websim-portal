@@ -9,7 +9,8 @@ export function createPortalVisuals(config) {
     const portalGroup = new THREE.Group();
     // Convert plain object position/rotation from DB back to THREE objects
     portalGroup.position.set(config.position.x, config.position.y, config.position.z);
-    portalGroup.rotation.set(config.rotation.x, config.rotation.y, config.rotation.z);
+    // Apply rotation - Euler order might matter depending on expected behavior
+    portalGroup.rotation.set(config.rotation.x, config.rotation.y, config.rotation.z, 'YXZ');
     portalGroup.userData = { portalId: config.id, config: config }; // Store ID and config for later reference
 
     // --- Torus Ring ---
@@ -21,7 +22,7 @@ export function createPortalVisuals(config) {
         color: config.color,
         emissive: config.color, // Make it glow with its own color
         transparent: true,
-        opacity: 0.8,
+        opacity: config.ringOpacity,
         side: THREE.DoubleSide // Render both sides
     });
     const portal = new THREE.Mesh(portalGeometry, portalMaterial);
@@ -34,7 +35,7 @@ export function createPortalVisuals(config) {
     const portalInnerMaterial = new THREE.MeshBasicMaterial({
         color: config.color,
         transparent: true,
-        opacity: 0.5,
+        opacity: config.innerSurfaceOpacity,
         side: THREE.DoubleSide
     });
     const portalInner = new THREE.Mesh(portalInnerGeometry, portalInnerMaterial);
@@ -82,13 +83,13 @@ export function createPortalVisuals(config) {
 
     particles.setAttribute('position', new THREE.BufferAttribute(positions, 3));
     particles.setAttribute('color', new THREE.BufferAttribute(colors, 3));
-    particles.userData.originalPositions = positions.slice(); // Store original positions for animation reference
+    particles.userData.originalPositions = positions.slice();
 
     const particleMaterial = new THREE.PointsMaterial({
         size: config.particleConfig.size,
         vertexColors: true,
         transparent: true,
-        opacity: 0.6,
+        opacity: config.particleConfig.opacity,
         depthWrite: false // Prevent particles from hiding things behind them unnaturally
     });
     const particleSystem = new THREE.Points(particles, particleMaterial);
@@ -99,25 +100,17 @@ export function createPortalVisuals(config) {
     if (config.label) {
         const label = createPortalLabel({
             text: config.label,
-            fillStyle: '#' + new THREE.Color(config.color).getHexString(), // Use portal color for label
-            // You might want to make these configurable in the DB record too
-            /* @tweakable Font style for portal labels */
-            font: 'bold 24px Arial',
-            /* @tweakable Width of the texture canvas for the label */
-            canvasWidth: 512,
-            /* @tweakable Height of the texture canvas for the label */
-            canvasHeight: 64,
-            /* @tweakable Width of the label plane in 3D space */
-            planeWidth: config.torusGeometry.radius * 1.8, // Scale label with portal size
-            /* @tweakable Height of the label plane in 3D space */
-            planeHeight: (config.torusGeometry.radius * 1.8) / (512/64), // Maintain aspect ratio
-             /* @tweakable Vertical offset of the label from the portal center */
-            yOffset: config.torusGeometry.radius + config.torusGeometry.tube + 5, // Place above the torus
+            fillStyle: config.labelFillStyle || '#' + baseColor.getHexString(),
+            font: config.labelFont,
+            canvasWidth: config.labelCanvasWidth,
+            canvasHeight: config.labelCanvasHeight,
+            planeWidth: config.labelPlaneWidth || config.torusGeometry.radius * 1.8, 
+            planeHeight: config.labelPlaneHeight || (config.torusGeometry.radius * 1.8) / (config.labelCanvasWidth / config.labelCanvasHeight), 
+            yOffset: config.labelYOffset !== undefined ? config.labelYOffset : config.torusGeometry.radius + config.torusGeometry.tube + 5, 
         });
         label.position.y = label.userData.yOffset; // Apply offset stored in userData
         portalGroup.add(label);
     }
-
 
     portalGroup.updateMatrixWorld(true); // Ensure matrices are calculated
 
@@ -157,17 +150,13 @@ export function createPortalLabel(labelConfig) {
         depthWrite: false // Don't obscure things behind it
     });
     const labelMesh = new THREE.Mesh(labelGeometry, labelMaterial);
-    labelMesh.userData = { yOffset: labelConfig.yOffset }; // Store offset if needed elsewhere
-    // Make label always face the camera (simple billboard effect)
-    labelMesh.quaternion.copy(camera.quaternion); // Initial alignment - needs update in render loop
-
-    // Billboard behavior - update rotation in animate loop to always face camera
-    labelMesh.userData.isBillboard = true;
-
+    labelMesh.userData = {
+        yOffset: labelConfig.yOffset, 
+        isBillboard: true // Flag for main animation loop to handle rotation
+     };
 
     return labelMesh;
 }
-
 
 /**
  * Animates the particles of a single portal.
@@ -177,40 +166,42 @@ export function createPortalLabel(labelConfig) {
  * @param {number} delta - Time since last frame.
  */
 export function animatePortalParticles(particleSystem, elapsedTime, config, delta) {
-    if (!particleSystem || !particleSystem.geometry.attributes.position) return;
+    if (!particleSystem || !particleSystem.geometry.attributes.position || !particleSystem.geometry.userData.originalPositions) {
+        return;
+    }
 
     const positions = particleSystem.geometry.attributes.position.array;
-    // Access original positions if stored, otherwise animation might drift
-    const originalPositions = particleSystem.geometry.userData.originalPositions || positions;
+    const originalPositions = particleSystem.geometry.userData.originalPositions;
     const count = positions.length / 3;
+
+    if (originalPositions.length !== positions.length) {
+        return; 
+    }
 
     const pConfig = config.particleConfig;
     const freq = pConfig.oscillationFreq;
-    const amp = pConfig.oscillationAmplitude * pConfig.animationSpeed; // Scale amplitude by speed
+    const amp = pConfig.oscillationAmplitude * pConfig.animationSpeed; 
     const phase = pConfig.phaseMultiplier;
-    const swirl = pConfig.swirlSpeed * pConfig.animationSpeed * 100; // Scale swirl by speed
+    const swirl = pConfig.swirlSpeed * pConfig.animationSpeed; 
 
     for (let i = 0; i < count; i++) {
         const i3 = i * 3;
 
-        // --- Oscillation based on original position ---
         const timeOffset = elapsedTime * freq + i * phase;
         const oscillationFactor = Math.sin(timeOffset) * amp;
 
-        // Apply oscillation radially from the Z-axis based on original position
         const originalX = originalPositions[i3];
         const originalY = originalPositions[i3 + 1];
         const originalZ = originalPositions[i3 + 2];
         const originalRadius = Math.sqrt(originalX * originalX + originalY * originalY);
 
-        if (originalRadius > 0.01) { // Avoid division by zero
+        if (originalRadius > 0.01) { 
             const scaleFactor = 1.0 + oscillationFactor;
             positions[i3] = originalX * scaleFactor;
             positions[i3 + 1] = originalY * scaleFactor;
-            // Optionally add some Z oscillation too
-            positions[i3 + 2] = originalZ + Math.cos(timeOffset * 0.7) * amp * 0.5; // Different frequency/amplitude for Z
+            const zAmpFactor = 0.5;
+            positions[i3 + 2] = originalZ + Math.cos(timeOffset * 0.7) * amp * zAmpFactor; 
         } else {
-            // Handle particles near the center if needed
             positions[i3] = originalX;
             positions[i3 + 1] = originalY;
             positions[i3 + 2] = originalZ;
@@ -218,7 +209,5 @@ export function animatePortalParticles(particleSystem, elapsedTime, config, delt
     }
     particleSystem.geometry.attributes.position.needsUpdate = true;
 
-    // --- Swirl Rotation ---
-    // Rotate the entire particle system around its local Z axis
     particleSystem.rotation.z += swirl * delta;
 }
