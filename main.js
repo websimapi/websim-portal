@@ -10,7 +10,8 @@ import {
     directionalLightColor, directionalLightIntensity, directionalLightPosition,
     groundColor, groundSize,
     cameraVerticalOffset, cameraDistanceOffset, cameraFov, cameraNear, cameraFar,
-    controlsDampingFactor, cameraTargetLag
+    controlsDampingFactor,
+    cameraFollowLerpFactor
 } from './config.js';
 
 let scene, camera, renderer, player, clock, controls;
@@ -20,7 +21,9 @@ let startPortalActivationTimer = null;
 let preloadFrame = null;
 let isNearExitPortal = false;
 let updatePlayerMovement;
-let smoothTarget = new THREE.Vector3();
+
+// Store the desired camera offset
+const desiredCameraOffset = new THREE.Vector3(0, cameraVerticalOffset, cameraDistanceOffset);
 
 function init() {
     scene = new THREE.Scene();
@@ -87,15 +90,17 @@ function init() {
     console.log("Exit Portal created at:", exitPortalGroup.position);
     exitPortalBox = new THREE.Box3();
 
-    camera.position.set(player.position.x, player.position.y + cameraVerticalOffset, player.position.z + cameraDistanceOffset);
+    // Set initial camera position relative to player
+    const initialCameraPosition = player.position.clone().add(desiredCameraOffset);
+    camera.position.copy(initialCameraPosition);
     camera.lookAt(player.position);
-    smoothTarget.copy(player.position);
 
     controls = new OrbitControls(camera, renderer.domElement);
-    controls.target.copy(smoothTarget);
+    controls.target.copy(player.position);
     controls.enablePan = false;
     controls.enableDamping = true;
     controls.dampingFactor = controlsDampingFactor;
+    controls.autoRotate = false;
     controls.update();
 
     window.addEventListener('resize', onWindowResize, false);
@@ -221,14 +226,17 @@ function animate() {
     const delta = clock.getDelta();
     const elapsedTime = clock.getElapsedTime();
 
-    let playerIsMovingHorizontally = false;
-    if (updatePlayerMovement) {
-        playerIsMovingHorizontally = updatePlayerMovement(delta, elapsedTime, camera);
+    if (updatePlayerMovement && player) {
+        updatePlayerMovement(delta, elapsedTime, camera); 
     }
 
     if (controls && player) {
-        smoothTarget.lerp(player.position, cameraTargetLag);
-        controls.target.copy(smoothTarget);
+        const targetPosition = player.position.clone().add(desiredCameraOffset);
+
+        camera.position.lerp(targetPosition, cameraFollowLerpFactor);
+
+        controls.target.copy(player.position);
+
         controls.update();
     }
 
@@ -260,7 +268,7 @@ function animate() {
                             }
 
                             const newParams = new URLSearchParams();
-                            newParams.append('portal', 'true');
+                            newParams.append('portal', 'true'); 
 
                             for (const [key, value] of urlParams) {
                                 if (key !== 'ref') {
@@ -278,7 +286,7 @@ function animate() {
                         } else {
                             console.warn("Near start portal, timer expired, but no 'ref' URL parameter found. Cannot redirect.");
                         }
-                        startPortalActivationTimer = null;
+                        startPortalActivationTimer = null; 
                     }, startPortalConfig.activationDelay);
                 }
             } else if (startPortalActivationTimer !== null) {
@@ -328,7 +336,7 @@ function buildNextPageUrl(baseUrl) {
     const currentParams = new URLSearchParams(window.location.search);
     const newParams = new URLSearchParams();
 
-    newParams.append('portal', 'true');
+    newParams.append('portal', 'true'); 
 
     const selfUsername = currentParams.get('username') || 'Guest';
     const playerColorString = '#' + playerConfig.color.toString(16).padStart(6, '0');
@@ -338,14 +346,14 @@ function buildNextPageUrl(baseUrl) {
     newParams.append('color', playerColor);
 
     for (const key of exitPortalConfig.queryParamsToForward) {
-        if (currentParams.has(key) && !newParams.has(key)) {
+        if (currentParams.has(key) && !newParams.has(key)) { 
             newParams.append(key, currentParams.get(key));
         }
     }
 
     if (exitPortalConfig.forwardAllOtherParams) {
         for (const [key, value] of currentParams) {
-            if (!newParams.has(key) && key !== 'portal' && key !== 'ref') {
+            if (!newParams.has(key) && key !== 'portal' && key !== 'ref' ) {
                 newParams.append(key, value);
             }
         }
@@ -357,30 +365,30 @@ function buildNextPageUrl(baseUrl) {
 }
 
 function preloadNextPage(baseUrl) {
-    if (!preloadFrame && !document.getElementById('preloadFrame')) {
+    if (!preloadFrame && !document.getElementById('preloadFrame')) { 
         const nextPageUrl = buildNextPageUrl(baseUrl);
         console.log("Preloading next page:", nextPageUrl);
 
         const iframe = document.createElement('iframe');
         iframe.id = 'preloadFrame';
-        iframe.style.position = 'absolute';
+        iframe.style.position = 'absolute'; 
         iframe.style.width = '1px';
         iframe.style.height = '1px';
-        iframe.style.opacity = '0.01';
-        iframe.style.pointerEvents = 'none';
-        iframe.style.left = '-10px';
+        iframe.style.opacity = '0.01'; 
+        iframe.style.pointerEvents = 'none'; 
+        iframe.style.left = '-10px'; 
         iframe.style.top = '-10px';
 
         iframe.src = nextPageUrl;
         iframe.onerror = () => {
             console.error("Failed to preload URL:", nextPageUrl);
-            preloadFrame = null;
+            preloadFrame = null; 
             if(iframe.parentNode) {
-               iframe.remove();
+                iframe.remove(); 
             }
         };
         document.body.appendChild(iframe);
-        preloadFrame = iframe;
+        preloadFrame = iframe; 
     }
 }
 
@@ -392,7 +400,7 @@ function redirectToNextPage(baseUrl) {
             window.location.href = nextPageUrl;
         }, exitPortalConfig.redirectionDelay);
     } else {
-        window.location.href = nextPageUrl;
+        window.location.href = nextPageUrl; 
     }
 }
 
